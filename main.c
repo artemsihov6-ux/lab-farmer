@@ -15,6 +15,7 @@
 #define MAX_ITEMS 10
 #define MAX_NAME_LEN 32 /* 31 символ + '\0' */
 #define ITEMS_FILE "items.txt"
+#define DIARY_FILE "diary.txt"
 #define ITEM_LINE_FORMAT "%d %31s" /* 31 = MAX_NAME_LEN - 1 */
 
 #define ITEM_EMPTY 0
@@ -35,6 +36,8 @@
 #define MENU_PUT_ITEM 4
 #define MENU_DROP_ITEM 5
 #define MENU_INVERT 6
+#define MENU_FIND_ITEM 7
+#define MENU_DIARY 8
 
 /* ---------- Ввод ---------- */
 
@@ -188,6 +191,57 @@ int load_item_names(char names[][MAX_NAME_LEN])
     return 1;
 }
 
+/* ID предмета с таким названием в каталоге или -1, если такого названия нет */
+int find_item_id(char names[][MAX_NAME_LEN], const char name[])
+{
+    int i;
+
+    for (i = 0; i < MAX_ITEMS; i++) {
+        if (strcmp(names[i], name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Записывает в found_slots номера слотов с предметом item_id, возвращает их количество */
+int find_slots(const int inventory[], int item_id, int found_slots[])
+{
+    int count = 0;
+    int i;
+
+    for (i = 0; i < INVENTORY_SIZE; i++) {
+        if (inventory[i] == item_id) {
+            found_slots[count] = i;
+            count++;
+        }
+    }
+    return count;
+}
+
+/* Дописывает в diary.txt имя, время и инвентарь; возвращает 1 при успехе, 0 при ошибке файла */
+int write_diary(const char farmer_name[], int day, int hour,
+                const int inventory[], char names[][MAX_NAME_LEN])
+{
+    FILE *file = fopen(DIARY_FILE, "a");
+    int i;
+
+    if (file == NULL) {
+        return 0;
+    }
+
+    fprintf(file, "=== Дневник фермера %s ===\n", farmer_name);
+    fprintf(file, "Время: День %d, %02d:00\n", day, hour);
+    fprintf(file, "Инвентарь:\n");
+    for (i = 0; i < INVENTORY_SIZE; i++) {
+        fprintf(file, "  Слот %d: %s\n", i, names[inventory[i]]);
+    }
+    fprintf(file, "\n");
+
+    fclose(file);
+    return 1;
+}
+
 /* Разворачивает инвентарь без дополнительных массивов */
 void reverse_inventory(int inventory[])
 {
@@ -213,6 +267,8 @@ void print_menu(const char farmer_name[])
     printf("[%d] Положить предмет в слот\n", MENU_PUT_ITEM);
     printf("[%d] Выбросить предмет\n", MENU_DROP_ITEM);
     printf("[%d] Инверсия карманов\n", MENU_INVERT);
+    printf("[%d] Поиск предмета в рюкзаке по названию\n", MENU_FIND_ITEM);
+    printf("[%d] Записать состояние в дневник фермера\n", MENU_DIARY);
     printf("Выберите пункт: ");
 }
 
@@ -228,6 +284,37 @@ void print_inventory(const int inventory[], char names[][MAX_NAME_LEN])
     for (i = 0; i < INVENTORY_SIZE; i++) {
         printf("Слот %d: [%d] - %s\n", i, inventory[i], names[inventory[i]]);
     }
+}
+
+/* Спрашивает название предмета и показывает, в каких слотах он лежит */
+void run_find_item(const int inventory[], char names[][MAX_NAME_LEN])
+{
+    char name[MAX_NAME_LEN];
+    int found_slots[INVENTORY_SIZE];
+    int item_id;
+    int count;
+    int i;
+
+    printf("Введите название предмета: ");
+    read_line(name, MAX_NAME_LEN);
+
+    item_id = find_item_id(names, name);
+    if (item_id < 0) {
+        printf("В каталоге нет предмета \"%s\".\n", name);
+        return;
+    }
+
+    count = find_slots(inventory, item_id, found_slots);
+    if (count == 0) {
+        printf("Предмета \"%s\" нет в рюкзаке.\n", name);
+        return;
+    }
+
+    printf("Предмет \"%s\" лежит в слотах:", name);
+    for (i = 0; i < count; i++) {
+        printf(" %d", found_slots[i]);
+    }
+    printf("\n");
 }
 
 void print_inventory_ids(const int inventory[])
@@ -320,6 +407,16 @@ int main(void)
             reverse_inventory(inventory);
             printf("Инвентарь после: ");
             print_inventory_ids(inventory);
+            break;
+        case MENU_FIND_ITEM:
+            run_find_item(inventory, item_names);
+            break;
+        case MENU_DIARY:
+            if (write_diary(farmer_name, current_day, current_hour, inventory, item_names)) {
+                printf("Запись добавлена в %s.\n", DIARY_FILE);
+            } else {
+                printf("Ошибка: не удалось открыть файл %s!\n", DIARY_FILE);
+            }
             break;
         default:
             printf("Такого пункта меню нет.\n");
