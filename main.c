@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -16,6 +17,13 @@
 #define MAX_NAME_LEN 32 /* 31 символ + '\0' */
 #define ITEMS_FILE "items.txt"
 #define DIARY_FILE "diary.txt"
+#define INPUT_FILE "input.txt"
+#define OUTPUT_FILE "output.txt"
+
+#define LINE_LEN 256
+#define HIGHLIGHT_LEN (LINE_LEN * 3 + 1) /* запас на скобки вокруг каждого вхождения */
+#define SEARCH_WORD_LEN 32
+#define UTF8_CYRILLIC_BYTES 2 /* одна русская буква в UTF-8 занимает 2 байта */
 #define ITEM_LINE_FORMAT "%d %31s" /* 31 = MAX_NAME_LEN - 1 */
 
 #define ITEM_EMPTY 0
@@ -38,6 +46,7 @@
 #define MENU_INVERT 6
 #define MENU_FIND_ITEM 7
 #define MENU_DIARY 8
+#define MENU_VARIANT 9
 
 /* ---------- Ввод ---------- */
 
@@ -120,6 +129,19 @@ void ask_farmer_name(char name[])
             return;
         }
         printf("Имя не может быть пустым.\n");
+    }
+}
+
+/* Спрашивает поисковое слово, пока не будет введено непустое */
+void ask_search_word(char word[])
+{
+    while (1) {
+        printf("Введите поисковое слово: ");
+        read_line(word, SEARCH_WORD_LEN);
+        if (strlen(word) > 0) {
+            return;
+        }
+        printf("Слово не может быть пустым.\n");
     }
 }
 
@@ -242,6 +264,74 @@ int write_diary(const char farmer_name[], int day, int hour,
     return 1;
 }
 
+/*
+ * Записывает в result слово с первой буквой другого регистра:
+ * "полив" -> "Полив", "Полив" -> "полив". Работает для латиницы и русских букв (UTF-8).
+ */
+void swap_first_letter_case(const char word[], char result[])
+{
+    const char lower[] = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя";
+    const char upper[] = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ";
+    int letters_count = strlen(lower) / UTF8_CYRILLIC_BYTES;
+    int offset;
+    int i;
+
+    strcpy(result, word);
+
+    if (islower((unsigned char)word[0])) {
+        result[0] = toupper((unsigned char)word[0]);
+        return;
+    }
+    if (isupper((unsigned char)word[0])) {
+        result[0] = tolower((unsigned char)word[0]);
+        return;
+    }
+
+    for (i = 0; i < letters_count; i++) {
+        offset = i * UTF8_CYRILLIC_BYTES;
+        if (strncmp(word, &lower[offset], UTF8_CYRILLIC_BYTES) == 0) {
+            strncpy(result, &upper[offset], UTF8_CYRILLIC_BYTES);
+            return;
+        }
+        if (strncmp(word, &upper[offset], UTF8_CYRILLIC_BYTES) == 0) {
+            strncpy(result, &lower[offset], UTF8_CYRILLIC_BYTES);
+            return;
+        }
+    }
+}
+
+/*
+ * Копирует line в result, заключая каждое найденное слово в квадратные скобки.
+ * Ищет слово word и его вариант word_alt (другой регистр первой буквы).
+ * Возвращает количество найденных вхождений.
+ */
+int highlight_word(const char line[], const char word[], const char word_alt[],
+                   char result[], int result_size)
+{
+    int word_len = strlen(word);
+    int pos = 0;
+    int out = 0;
+    int count = 0;
+    int k;
+
+    while (line[pos] != '\0' && out + word_len + 3 <= result_size) {
+        if (strncmp(&line[pos], word, word_len) == 0 ||
+            strncmp(&line[pos], word_alt, word_len) == 0) {
+            result[out++] = '[';
+            for (k = 0; k < word_len; k++) {
+                result[out++] = line[pos + k];
+            }
+            result[out++] = ']';
+            pos += word_len;
+            count++;
+        } else {
+            result[out++] = line[pos++];
+        }
+    }
+    result[out] = '\0';
+    return count;
+}
+
 /* Разворачивает инвентарь без дополнительных массивов */
 void reverse_inventory(int inventory[])
 {
@@ -269,6 +359,7 @@ void print_menu(const char farmer_name[])
     printf("[%d] Инверсия карманов\n", MENU_INVERT);
     printf("[%d] Поиск предмета в рюкзаке по названию\n", MENU_FIND_ITEM);
     printf("[%d] Записать состояние в дневник фермера\n", MENU_DIARY);
+    printf("[%d] Поиск по Энциклопедии фермера\n", MENU_VARIANT);
     printf("Выберите пункт: ");
 }
 
@@ -315,6 +406,65 @@ void run_find_item(const int inventory[], char names[][MAX_NAME_LEN])
         printf(" %d", found_slots[i]);
     }
     printf("\n");
+}
+
+/*
+ * Вариант 3: поиск по «Энциклопедии фермера».
+ * Читает статьи из input.txt, находит строки с поисковым словом (без учёта регистра
+ * первой буквы), выделяет слово квадратными скобками и выводит результат
+ * с номерами статей на экран и в output.txt.
+ */
+void run_encyclopedia_search(void)
+{
+    char word[SEARCH_WORD_LEN];
+    char word_alt[SEARCH_WORD_LEN];
+    char line[LINE_LEN];
+    char marked[HIGHLIGHT_LEN];
+    FILE *input;
+    FILE *output;
+    int line_number = 0;
+    int found = 0;
+    int c;
+
+    input = fopen(INPUT_FILE, "r");
+    if (input == NULL) {
+        printf("Ошибка: не удалось открыть файл %s!\n", INPUT_FILE);
+        return;
+    }
+    output = fopen(OUTPUT_FILE, "w");
+    if (output == NULL) {
+        printf("Ошибка: не удалось создать файл %s!\n", OUTPUT_FILE);
+        fclose(input);
+        return;
+    }
+
+    ask_search_word(word);
+    swap_first_letter_case(word, word_alt);
+
+    while (fgets(line, LINE_LEN, input) != NULL) {
+        if (!cut_newline(line) && !feof(input)) {
+            /* статья длиннее буфера: пропускаем остаток строки */
+            while ((c = fgetc(input)) != '\n' && c != EOF) {
+            }
+        }
+        line_number++;
+
+        if (highlight_word(line, word, word_alt, marked, HIGHLIGHT_LEN) > 0) {
+            printf("%d. %s\n", line_number, marked);
+            fprintf(output, "%d. %s\n", line_number, marked);
+            found++;
+        }
+    }
+
+    if (found == 0) {
+        printf("Статей со словом \"%s\" не найдено.\n", word);
+        fprintf(output, "Статей со словом \"%s\" не найдено.\n", word);
+    } else {
+        printf("Найдено статей: %d. Результат записан в %s.\n", found, OUTPUT_FILE);
+    }
+
+    fclose(input);
+    fclose(output);
 }
 
 void print_inventory_ids(const int inventory[])
@@ -417,6 +567,9 @@ int main(void)
             } else {
                 printf("Ошибка: не удалось открыть файл %s!\n", DIARY_FILE);
             }
+            break;
+        case MENU_VARIANT:
+            run_encyclopedia_search();
             break;
         default:
             printf("Такого пункта меню нет.\n");
