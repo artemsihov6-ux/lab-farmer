@@ -7,3 +7,7 @@
 Debug/
 Release/
 x64/
+
+# Файлы, которые создаёт сама программа
+output.txt
+diary.txt

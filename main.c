@@ -12,6 +12,11 @@
 #define INVENTORY_SIZE 10
 #define FARMER_NAME_LEN 33 /* 32 символа + '\0' */
 
+#define MAX_ITEMS 10
+#define MAX_NAME_LEN 32 /* 31 символ + '\0' */
+#define ITEMS_FILE "items.txt"
+#define ITEM_LINE_FORMAT "%d %31s" /* 31 = MAX_NAME_LEN - 1 */
+
 #define ITEM_EMPTY 0
 #define ITEM_WOOD 1
 #define ITEM_STONE 2
@@ -67,7 +72,7 @@ int ask_slot(void)
 
 int ask_item_id(void)
 {
-    printf("Введите ID предмета (от %d до %d): ", ITEM_EMPTY, ITEM_MILK);
+    printf("Введите ID предмета (от %d до %d): ", ITEM_EMPTY, MAX_ITEMS - 1);
     return read_int();
 }
 
@@ -141,7 +146,46 @@ int is_valid_slot(int slot)
 
 int is_valid_item(int item)
 {
-    return item >= ITEM_EMPTY && item <= ITEM_MILK;
+    return item >= ITEM_EMPTY && item < MAX_ITEMS;
+}
+
+/* Заполняет каталог названиями по умолчанию */
+void set_default_names(char names[][MAX_NAME_LEN])
+{
+    const char defaults[MAX_ITEMS][MAX_NAME_LEN] = {
+        "Пусто", "Дерево", "Камень", "Семена", "Лейка",
+        "Мотыга", "Морковь", "Пшеница", "Яйцо", "Молоко"
+    };
+    int i;
+
+    for (i = 0; i < MAX_ITEMS; i++) {
+        strcpy(names[i], defaults[i]);
+    }
+}
+
+/*
+ * Загружает названия предметов из items.txt (строки вида "ID Название").
+ * Возвращает 1, если файл найден, и 0, если его нет -
+ * в этом случае каталог остаётся с названиями по умолчанию.
+ */
+int load_item_names(char names[][MAX_NAME_LEN])
+{
+    FILE *file = fopen(ITEMS_FILE, "r");
+    char name[MAX_NAME_LEN];
+    int id;
+
+    set_default_names(names);
+    if (file == NULL) {
+        return 0;
+    }
+
+    while (fscanf(file, ITEM_LINE_FORMAT, &id, name) == 2) {
+        if (id >= 0 && id < MAX_ITEMS) {
+            strcpy(names[id], name);
+        }
+    }
+    fclose(file);
+    return 1;
 }
 
 /* Разворачивает инвентарь без дополнительных массивов */
@@ -177,49 +221,12 @@ void print_clock(int day, int hour)
     printf("Текущее время: День %d, %02d:00\n", day, hour);
 }
 
-void print_item_name(int item_id)
-{
-    switch (item_id) {
-    case ITEM_WOOD:
-        printf(" (Дерево)");
-        break;
-    case ITEM_STONE:
-        printf(" (Камень)");
-        break;
-    case ITEM_SEEDS:
-        printf(" (Семена)");
-        break;
-    case ITEM_WATERING_CAN:
-        printf(" (Лейка)");
-        break;
-    case ITEM_HOE:
-        printf(" (Мотыга)");
-        break;
-    case ITEM_CARROT:
-        printf(" (Морковь)");
-        break;
-    case ITEM_WHEAT:
-        printf(" (Пшеница)");
-        break;
-    case ITEM_EGG:
-        printf(" (Яйцо)");
-        break;
-    case ITEM_MILK:
-        printf(" (Молоко)");
-        break;
-    default:
-        break;
-    }
-}
-
-void print_inventory(const int inventory[])
+void print_inventory(const int inventory[], char names[][MAX_NAME_LEN])
 {
     int i;
 
     for (i = 0; i < INVENTORY_SIZE; i++) {
-        printf("Слот %d: [%d]", i, inventory[i]);
-        print_item_name(inventory[i]);
-        printf("\n");
+        printf("Слот %d: [%d] - %s\n", i, inventory[i], names[inventory[i]]);
     }
 }
 
@@ -244,6 +251,7 @@ int main(void)
         ITEM_CARROT, ITEM_WHEAT, ITEM_EGG, ITEM_MILK, ITEM_EMPTY
     };
     char farmer_name[FARMER_NAME_LEN];
+    char item_names[MAX_ITEMS][MAX_NAME_LEN];
     int choice;
     int hours;
     int slot;
@@ -257,6 +265,10 @@ int main(void)
 
     ask_farmer_name(farmer_name);
     printf("Добро пожаловать на ферму, %s!\n", farmer_name);
+
+    if (!load_item_names(item_names)) {
+        printf("Предупреждение: файл %s не найден, использованы названия по умолчанию.\n", ITEMS_FILE);
+    }
 
     while (1) {
         print_menu(farmer_name);
@@ -279,7 +291,7 @@ int main(void)
             print_clock(current_day, current_hour);
             break;
         case MENU_SHOW_INVENTORY:
-            print_inventory(inventory);
+            print_inventory(inventory, item_names);
             break;
         case MENU_PUT_ITEM:
             slot = ask_slot();
