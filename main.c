@@ -23,7 +23,9 @@
 #define MENU_SHOW_INVENTORY 3
 #define MENU_PUT_ITEM 4
 #define MENU_DROP_ITEM 5
-#define MENU_VARIANT 6
+#define MENU_INVERT 6
+
+/* ---------- Ввод ---------- */
 
 /* Читает целое число; при вводе букв просит повторить */
 int read_int(void)
@@ -45,6 +47,143 @@ int read_int(void)
     return value;
 }
 
+int ask_work_hours(void)
+{
+    printf("Сколько часов поработать? ");
+    return read_int();
+}
+
+int ask_slot(void)
+{
+    printf("Введите индекс слота (от 0 до %d): ", INVENTORY_SIZE - 1);
+    return read_int();
+}
+
+int ask_item_id(void)
+{
+    printf("Введите ID предмета (от %d до %d): ", ITEM_EMPTY, ITEM_MILK);
+    return read_int();
+}
+
+/* ---------- Обработка данных ---------- */
+
+/* Номер дня после того, как прошло hours_to_add часов */
+int calc_new_day(int day, int hour, int hours_to_add)
+{
+    int day_shift = hours_to_add / HOURS_IN_DAY;
+
+    if (hour + hours_to_add % HOURS_IN_DAY >= HOURS_IN_DAY) {
+        day_shift++;
+    }
+    return day + day_shift;
+}
+
+/* Час после того, как прошло hours_to_add часов */
+int calc_new_hour(int hour, int hours_to_add)
+{
+    return (hour + hours_to_add % HOURS_IN_DAY) % HOURS_IN_DAY;
+}
+
+int is_valid_slot(int slot)
+{
+    return slot >= 0 && slot < INVENTORY_SIZE;
+}
+
+int is_valid_item(int item)
+{
+    return item >= ITEM_EMPTY && item <= ITEM_MILK;
+}
+
+/* Разворачивает инвентарь без дополнительных массивов */
+void reverse_inventory(int inventory[])
+{
+    int temp;
+    int i;
+
+    for (i = 0; i < INVENTORY_SIZE / 2; i++) {
+        temp = inventory[i];
+        inventory[i] = inventory[INVENTORY_SIZE - 1 - i];
+        inventory[INVENTORY_SIZE - 1 - i] = temp;
+    }
+}
+
+/* ---------- Вывод ---------- */
+
+void print_menu(void)
+{
+    printf("\n[%d] Выход\n", MENU_EXIT);
+    printf("[%d] Посмотреть на часы\n", MENU_CLOCK);
+    printf("[%d] Промотать время (Поработать)\n", MENU_WORK);
+    printf("[%d] Посмотреть инвентарь\n", MENU_SHOW_INVENTORY);
+    printf("[%d] Положить предмет в слот\n", MENU_PUT_ITEM);
+    printf("[%d] Выбросить предмет\n", MENU_DROP_ITEM);
+    printf("[%d] Инверсия карманов\n", MENU_INVERT);
+    printf("Выберите пункт: ");
+}
+
+void print_clock(int day, int hour)
+{
+    printf("Текущее время: День %d, %02d:00\n", day, hour);
+}
+
+void print_item_name(int item_id)
+{
+    switch (item_id) {
+    case ITEM_WOOD:
+        printf(" (Дерево)");
+        break;
+    case ITEM_STONE:
+        printf(" (Камень)");
+        break;
+    case ITEM_SEEDS:
+        printf(" (Семена)");
+        break;
+    case ITEM_WATERING_CAN:
+        printf(" (Лейка)");
+        break;
+    case ITEM_HOE:
+        printf(" (Мотыга)");
+        break;
+    case ITEM_CARROT:
+        printf(" (Морковь)");
+        break;
+    case ITEM_WHEAT:
+        printf(" (Пшеница)");
+        break;
+    case ITEM_EGG:
+        printf(" (Яйцо)");
+        break;
+    case ITEM_MILK:
+        printf(" (Молоко)");
+        break;
+    default:
+        break;
+    }
+}
+
+void print_inventory(const int inventory[])
+{
+    int i;
+
+    for (i = 0; i < INVENTORY_SIZE; i++) {
+        printf("Слот %d: [%d]", i, inventory[i]);
+        print_item_name(inventory[i]);
+        printf("\n");
+    }
+}
+
+void print_inventory_ids(const int inventory[])
+{
+    int i;
+
+    for (i = 0; i < INVENTORY_SIZE; i++) {
+        printf("%d ", inventory[i]);
+    }
+    printf("\n");
+}
+
+/* ---------- Главная функция ---------- */
+
 int main(void)
 {
     int current_day = START_DAY;
@@ -57,121 +196,57 @@ int main(void)
     int hours;
     int slot;
     int item;
-    int temp;
-    int i;
 
     while (1) {
-        printf("\n[%d] Выход\n", MENU_EXIT);
-        printf("[%d] Посмотреть на часы\n", MENU_CLOCK);
-        printf("[%d] Промотать время (Поработать)\n", MENU_WORK);
-        printf("[%d] Посмотреть инвентарь\n", MENU_SHOW_INVENTORY);
-        printf("[%d] Положить предмет в слот\n", MENU_PUT_ITEM);
-        printf("[%d] Выбросить предмет\n", MENU_DROP_ITEM);
-        printf("[%d] Инверсия карманов\n", MENU_VARIANT);
-        printf("Выберите пункт: ");
+        print_menu();
         choice = read_int();
 
         switch (choice) {
         case MENU_EXIT:
             return 0;
         case MENU_CLOCK:
-            printf("Текущее время: День %d, %02d:00\n", current_day, current_hour);
+            print_clock(current_day, current_hour);
             break;
         case MENU_WORK:
-            printf("Сколько часов поработать? ");
-            hours = read_int();
+            hours = ask_work_hours();
             if (hours < 0) {
                 printf("Часы не могут быть отрицательными.\n");
                 break;
             }
-            current_day += hours / HOURS_IN_DAY;
-            current_hour += hours % HOURS_IN_DAY;
-            if (current_hour >= HOURS_IN_DAY) {
-                current_hour -= HOURS_IN_DAY;
-                current_day++;
-            }
-            printf("Текущее время: День %d, %02d:00\n", current_day, current_hour);
+            current_day = calc_new_day(current_day, current_hour, hours);
+            current_hour = calc_new_hour(current_hour, hours);
+            print_clock(current_day, current_hour);
             break;
         case MENU_SHOW_INVENTORY:
-            for (i = 0; i < INVENTORY_SIZE; i++) {
-                printf("Слот %d: [%d]", i, inventory[i]);
-                switch (inventory[i]) {
-                case ITEM_WOOD:
-                    printf(" (Дерево)");
-                    break;
-                case ITEM_STONE:
-                    printf(" (Камень)");
-                    break;
-                case ITEM_SEEDS:
-                    printf(" (Семена)");
-                    break;
-                case ITEM_WATERING_CAN:
-                    printf(" (Лейка)");
-                    break;
-                case ITEM_HOE:
-                    printf(" (Мотыга)");
-                    break;
-                case ITEM_CARROT:
-                    printf(" (Морковь)");
-                    break;
-                case ITEM_WHEAT:
-                    printf(" (Пшеница)");
-                    break;
-                case ITEM_EGG:
-                    printf(" (Яйцо)");
-                    break;
-                case ITEM_MILK:
-                    printf(" (Молоко)");
-                    break;
-                default:
-                    break;
-                }
-                printf("\n");
-            }
+            print_inventory(inventory);
             break;
         case MENU_PUT_ITEM:
-            printf("Введите индекс слота (от 0 до %d): ", INVENTORY_SIZE - 1);
-            slot = read_int();
-            if (slot < 0 || slot >= INVENTORY_SIZE) {
+            slot = ask_slot();
+            if (!is_valid_slot(slot)) {
                 printf("Такого слота нет.\n");
                 break;
             }
-            printf("Введите ID предмета (от %d до %d): ", ITEM_EMPTY, ITEM_MILK);
-            item = read_int();
-            if (item < ITEM_EMPTY || item > ITEM_MILK) {
+            item = ask_item_id();
+            if (!is_valid_item(item)) {
                 printf("Такого предмета нет.\n");
                 break;
             }
             inventory[slot] = item;
             break;
         case MENU_DROP_ITEM:
-            printf("Введите индекс слота (от 0 до %d): ", INVENTORY_SIZE - 1);
-            slot = read_int();
-            if (slot < 0 || slot >= INVENTORY_SIZE) {
+            slot = ask_slot();
+            if (!is_valid_slot(slot)) {
                 printf("Такого слота нет.\n");
                 break;
             }
             inventory[slot] = ITEM_EMPTY;
             break;
-        case MENU_VARIANT:
+        case MENU_INVERT:
             printf("Инвентарь до: ");
-            for (i = 0; i < INVENTORY_SIZE; i++) {
-                printf("%d ", inventory[i]);
-            }
-            printf("\n");
-
-            /* меняем местами элементы 0 и 9, 1 и 8 и т.д. */
-            for (i = 0; i < INVENTORY_SIZE / 2; i++) {
-                temp = inventory[i];
-                inventory[i] = inventory[INVENTORY_SIZE - 1 - i];
-                inventory[INVENTORY_SIZE - 1 - i] = temp;
-            }
-
+            print_inventory_ids(inventory);
+            reverse_inventory(inventory);
             printf("Инвентарь после: ");
-            for (i = 0; i < INVENTORY_SIZE; i++) {
-                printf("%d ", inventory[i]);
-            }
-            printf("\n");
+            print_inventory_ids(inventory);
             break;
         default:
             printf("Такого пункта меню нет.\n");
