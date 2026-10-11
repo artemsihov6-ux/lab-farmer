@@ -1,10 +1,16 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #define START_DAY 1
 #define START_HOUR 8
 #define HOURS_IN_DAY 24
 #define INVENTORY_SIZE 10
+#define FARMER_NAME_LEN 33 /* 32 символа + '\0' */
 
 #define ITEM_EMPTY 0
 #define ITEM_WOOD 1
@@ -65,6 +71,50 @@ int ask_item_id(void)
     return read_int();
 }
 
+/* Убирает из строки символы конца строки; возвращает 1, если '\n' был найден */
+int cut_newline(char str[])
+{
+    int len = strlen(str);
+    int found = 0;
+
+    while (len > 0 && (str[len - 1] == '\n' || str[len - 1] == '\r')) {
+        if (str[len - 1] == '\n') {
+            found = 1;
+        }
+        str[len - 1] = '\0';
+        len--;
+    }
+    return found;
+}
+
+/* Читает строку целиком (с пробелами), не более size - 1 символа */
+void read_line(char str[], int size)
+{
+    int c;
+
+    if (fgets(str, size, stdin) == NULL) {
+        exit(0);
+    }
+    if (!cut_newline(str)) {
+        /* строка длиннее буфера: выбрасываем остаток */
+        while ((c = getchar()) != '\n' && c != EOF) {
+        }
+    }
+}
+
+/* Спрашивает имя, пока не будет введено непустое */
+void ask_farmer_name(char name[])
+{
+    while (1) {
+        printf("Как вас зовут, фермер? ");
+        read_line(name, FARMER_NAME_LEN);
+        if (strlen(name) > 0) {
+            return;
+        }
+        printf("Имя не может быть пустым.\n");
+    }
+}
+
 /* ---------- Обработка данных ---------- */
 
 /* Номер дня после того, как прошло hours_to_add часов */
@@ -109,9 +159,10 @@ void reverse_inventory(int inventory[])
 
 /* ---------- Вывод ---------- */
 
-void print_menu(void)
+void print_menu(const char farmer_name[])
 {
-    printf("\n[%d] Выход\n", MENU_EXIT);
+    printf("\n===== Ферма: %s =====\n", farmer_name);
+    printf("[%d] Выход\n", MENU_EXIT);
     printf("[%d] Посмотреть на часы\n", MENU_CLOCK);
     printf("[%d] Промотать время (Поработать)\n", MENU_WORK);
     printf("[%d] Посмотреть инвентарь\n", MENU_SHOW_INVENTORY);
@@ -192,13 +243,23 @@ int main(void)
         ITEM_WOOD, ITEM_STONE, ITEM_SEEDS, ITEM_WATERING_CAN, ITEM_HOE,
         ITEM_CARROT, ITEM_WHEAT, ITEM_EGG, ITEM_MILK, ITEM_EMPTY
     };
+    char farmer_name[FARMER_NAME_LEN];
     int choice;
     int hours;
     int slot;
     int item;
 
+#ifdef _WIN32
+    /* русские буквы в консоли Windows: ввод и вывод в UTF-8 */
+    SetConsoleCP(CP_UTF8);
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+
+    ask_farmer_name(farmer_name);
+    printf("Добро пожаловать на ферму, %s!\n", farmer_name);
+
     while (1) {
-        print_menu();
+        print_menu(farmer_name);
         choice = read_int();
 
         switch (choice) {
