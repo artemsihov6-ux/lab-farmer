@@ -117,3 +117,205 @@ static void print_memory_report(void)
         printf("ВНИМАНИЕ: утечка %d блоков!\n", alloc_count - free_count);
     }
 }
+
+/* ---------- Генерация этажа ---------- */
+
+static int random_range(int min, int max)
+{
+    return min + rand() % (max - min + 1);
+}
+
+static int is_inside(const Map *map, int x, int y)
+{
+    return x >= 0 && x < map->width && y >= 0 && y < map->height;
+}
+
+static int is_border(const Map *map, int x, int y)
+{
+    return x == 0 || y == 0 || x == map->width - 1 || y == map->height - 1;
+}
+
+static int is_passable(char cell)
+{
+    return cell == CELL_FLOOR || cell == CELL_STAIRS_UP || cell == CELL_STAIRS_DOWN;
+}
+
+static int same_point(Point a, Point b)
+{
+    return a.x == b.x && a.y == b.y;
+}
+
+/* Стены по краям, внутри пол и препятствия с вероятностью obstacle_chance процентов */
+static void fill_floor(Map *map, int obstacle_chance)
+{
+    int x;
+    int y;
+
+    for (y = 0; y < map->height; y++) {
+        for (x = 0; x < map->width; x++) {
+            if (is_border(map, x, y)) {
+                map->cells[y][x] = CELL_WALL;
+            } else if (rand() % PERCENT < obstacle_chance) {
+                map->cells[y][x] = (rand() % 2 == 0) ? CELL_ROCK : CELL_STALAGMITE;
+            } else {
+                map->cells[y][x] = CELL_FLOOR;
+            }
+        }
+    }
+}
+
+/* Выбирает случайную клетку пола, кроме exclude; возвращает 0, если таких клеток нет */
+static int pick_free_cell(const Map *map, Point exclude, Point *result)
+{
+    int count = 0;
+    int target;
+    int x;
+    int y;
+
+    for (y = 0; y < map->height; y++) {
+        for (x = 0; x < map->width; x++) {
+            if (map->cells[y][x] == CELL_FLOOR && !(x == exclude.x && y == exclude.y)) {
+                count++;
+            }
+        }
+    }
+    if (count == 0) {
+        return 0;
+    }
+
+    target = rand() % count;
+    for (y = 0; y < map->height; y++) {
+        for (x = 0; x < map->width; x++) {
+            if (map->cells[y][x] == CELL_FLOOR && !(x == exclude.x && y == exclude.y)) {
+                if (target == 0) {
+                    result->x = x;
+                    result->y = y;
+                    return 1;
+                }
+                target--;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Выбирает случайную клетку пола по соседству с center; возвращает 0, если таких нет */
+static int pick_free_neighbour(const Map *map, Point center, Point *result)
+{
+    Point candidates[DIRECTIONS];
+    int count = 0;
+    int nx;
+    int ny;
+    int i;
+
+    for (i = 0; i < DIRECTIONS; i++) {
+        nx = center.x + STEP_DX[i];
+        ny = center.y + STEP_DY[i];
+        if (is_inside(map, nx, ny) && map->cells[ny][nx] == CELL_FLOOR) {
+            candidates[count].x = nx;
+            candidates[count].y = ny;
+            count++;
+        }
+    }
+    if (count == 0) {
+        return 0;
+    }
+    *result = candidates[rand() % count];
+    return 1;
+}
+
+/* Проверяет обходом в глубину, можно ли дойти от from до to */
+static int is_reachable(const Map *map, Point from, Point to)
+{
+    char **visited = alloc_grid(map->height, map->width);
+    Point *stack;
+    Point current;
+    int top = 0;
+    int found = 0;
+    int nx;
+    int ny;
+    int i;
+
+    if (visited == NULL) {
+        return 0;
+    }
+    /* каждая клетка попадает в стек не больше одного раза */
+    stack = (Point *)counted_malloc(map->height * map->width * sizeof(Point));
+    if (stack == NULL) {
+        free_grid(&visited, map->height);
+        return 0;
+    }
+
+    for (i = 0; i < map->height; i++) {
+        memset(visited[i], 0, map->width);
+    }
+    visited[from.y][from.x] = 1;
+    stack[top++] = from;
+
+    while (top > 0 && !found) {
+        current = stack[--top];
+        if (same_point(current, to)) {
+            found = 1;
+        }
+        for (i = 0; i < DIRECTIONS && !found; i++) {
+            nx = current.x + STEP_DX[i];
+            ny = current.y + STEP_DY[i];
+            if (is_inside(map, nx, ny) && !visited[ny][nx] && is_passable(map->cells[ny][nx])) {
+                visited[ny][nx] = 1;
+                stack[top].x = nx;
+                stack[top].y = ny;
+                top++;
+            }
+        }
+    }
+
+    counted_free(stack);
+    free_grid(&visited, map->height);
+    return found;
+}
+
+/* Ставит героя, лестницу вверх рядом с ним и лестницу вниз; возвращает 1, если D достижима */
+static int place_objects(Map *map, Point *hero)
+{
+    Point nowhere = { -1, -1 };
+    Point stairs_up;
+    Point stairs_down;
+
+    if (!pick_free_cell(map, nowhere, hero)) {
+        return 0;
+    }
+    if (!pick_free_neighbour(map, *hero, &stairs_up)) {
+        return 0;
+    }
+    map->cells[stairs_up.y][stairs_up.x] = CELL_STAIRS_UP;
+
+    if (!pick_free_cell(map, *hero, &stairs_down)) {
+        return 0;
+    }
+    map->cells[stairs_down.y][stairs_down.x] = CELL_STAIRS_DOWN;
+
+    return is_reachable(map, *hero, stairs_down);
+}
+
+/* Выделяет память под этаж случайного размера и генерирует его; возвращает 0 при нехватке памяти */
+static int create_floor(Map *map, Point *hero)
+{
+    int tries;
+
+    map->height = random_range(MAP_MIN_SIZE, MAP_MAX_SIZE);
+    map->width = random_range(MAP_MIN_SIZE, MAP_MAX_SIZE);
+    map->cells = alloc_grid(map->height, map->width);
+    if (map->cells == NULL) {
+        return 0;
+    }
+
+    for (tries = 0; tries < MAX_GENERATION_TRIES; tries++) {
+        fill_floor(map, random_range(OBSTACLE_MIN_CHANCE, OBSTACLE_MAX_CHANCE));
+        if (place_objects(map, hero)) {
+            return 1;
+        }
+    }
+    /* препятствия всё время перекрывали путь: делаем этаж без них, он всегда проходим */
+    fill_floor(map, 0);
+    return place_objects(map, hero);
+}
