@@ -319,3 +319,200 @@ static int create_floor(Map *map, Point *hero)
     fill_floor(map, 0);
     return place_objects(map, hero);
 }
+
+/* ---------- Вывод ---------- */
+
+/* Вариант 2: герой видит клетки только в радиусе FOG_RADIUS */
+static int is_visible(Point hero, int x, int y)
+{
+    int dx = x - hero.x;
+    int dy = y - hero.y;
+
+    return dx * dx + dy * dy <= FOG_RADIUS * FOG_RADIUS;
+}
+
+static void print_map(const Map *map, Point hero, int depth)
+{
+    int x;
+    int y;
+
+    printf("\n--- Подземелье, глубина %d (этаж %dx%d) ---\n", depth, map->width, map->height);
+    for (y = 0; y < map->height; y++) {
+        for (x = 0; x < map->width; x++) {
+            if (x == hero.x && y == hero.y) {
+                putchar(CELL_HERO);
+            } else if (is_visible(hero, x, y)) {
+                putchar(map->cells[y][x]);
+            } else {
+                putchar(CELL_FOG);
+            }
+            putchar(' ');
+        }
+        putchar('\n');
+    }
+    printf("%c - вы, %c - стена, %c/%c - камень/сталагмит, %c - вниз, %c - вверх (домой), %c - туман\n",
+           CELL_HERO, CELL_WALL, CELL_ROCK, CELL_STALAGMITE, CELL_STAIRS_DOWN, CELL_STAIRS_UP, CELL_FOG);
+}
+
+static const char *obstacle_name(char cell)
+{
+    switch (cell) {
+    case CELL_WALL:
+        return "стена";
+    case CELL_ROCK:
+        return "камень";
+    case CELL_STALAGMITE:
+        return "сталагмит";
+    default:
+        return "препятствие";
+    }
+}
+
+/* ---------- Ввод и ходы ---------- */
+
+/* Достаёт из строки единственный непробельный символ; возвращает 0, если их нет или больше одного */
+static int single_symbol(const char line[], char *symbol)
+{
+    int count = 0;
+    int i;
+
+    for (i = 0; line[i] != '\0'; i++) {
+        if (!isspace((unsigned char)line[i])) {
+            *symbol = line[i];
+            count++;
+        }
+    }
+    return count == 1;
+}
+
+static int is_command(char key)
+{
+    return key == KEY_UP || key == KEY_LEFT || key == KEY_DOWN || key == KEY_RIGHT || key == KEY_HOME;
+}
+
+/* Спрашивает команду, пока не будет введена правильная; возвращает 0, если ввод закончился */
+static int read_command(char *command)
+{
+    char line[COMMAND_LEN];
+    char key;
+    int c;
+
+    while (1) {
+        printf("Ход (%c - вверх, %c - влево, %c - вниз, %c - вправо, %c - сбежать домой): ",
+               KEY_UP, KEY_LEFT, KEY_DOWN, KEY_RIGHT, KEY_HOME);
+        if (fgets(line, COMMAND_LEN, stdin) == NULL) {
+            return 0;
+        }
+        if (strchr(line, '\n') == NULL) {
+            /* строка длиннее буфера: выбрасываем остаток */
+            while ((c = getchar()) != '\n' && c != EOF) {
+            }
+            printf("Слишком длинная команда.\n");
+            continue;
+        }
+        if (single_symbol(line, &key)) {
+            key = (char)toupper((unsigned char)key);
+            if (is_command(key)) {
+                *command = key;
+                return 1;
+            }
+        }
+        printf("Неизвестная команда. Введите одну букву: %c, %c, %c, %c или %c.\n",
+               KEY_UP, KEY_LEFT, KEY_DOWN, KEY_RIGHT, KEY_HOME);
+    }
+}
+
+/* Номер направления в STEP_DX/STEP_DY для клавиши движения */
+static int direction_index(char command)
+{
+    switch (command) {
+    case KEY_UP:
+        return 0;
+    case KEY_DOWN:
+        return 1;
+    case KEY_LEFT:
+        return 2;
+    default:
+        return 3;
+    }
+}
+
+/* Пытается сделать шаг; возвращает 1, если герой сдвинулся */
+static int try_move(const Map *map, Point *hero, char command)
+{
+    int dir = direction_index(command);
+    int nx = hero->x + STEP_DX[dir];
+    int ny = hero->y + STEP_DY[dir];
+
+    if (!is_inside(map, nx, ny)) {
+        printf("Дальше пути нет.\n");
+        return 0;
+    }
+    if (!is_passable(map->cells[ny][nx])) {
+        printf("Путь преграждает %s.\n", obstacle_name(map->cells[ny][nx]));
+        return 0;
+    }
+    hero->x = nx;
+    hero->y = ny;
+    return 1;
+}
+
+/* Удаляет старую карту и создаёт следующий этаж; возвращает 0 при нехватке памяти */
+static int descend(Map *map, Point *hero, int *depth)
+{
+    free_map(map);
+    (*depth)++;
+    if (!create_floor(map, hero)) {
+        return 0;
+    }
+    printf("Вы спускаетесь по лестнице на глубину %d. Старый этаж стёрт из памяти.\n", *depth);
+    return 1;
+}
+
+/* ---------- Приключение ---------- */
+
+void run_dungeon_adventure(const char farmer_name[])
+{
+    Map map = { NULL, 0, 0 };
+    Point hero;
+    int depth = 1;
+    int running = 1;
+    char command;
+
+    alloc_count = 0;
+    free_count = 0;
+
+    if (!create_floor(&map, &hero)) {
+        printf("Ошибка: не хватило памяти для карты!\n");
+        free_map(&map);
+        return;
+    }
+    printf("%s спускается в подземелье. Вокруг густой туман - видно лишь на %d клетки.\n",
+           farmer_name, FOG_RADIUS);
+
+    while (running) {
+        print_map(&map, hero, depth);
+        if (!read_command(&command)) {
+            break;
+        }
+
+        if (command == KEY_HOME) {
+            if (map.cells[hero.y][hero.x] == CELL_STAIRS_UP) {
+                printf("%s поднимается по лестнице и возвращается на ферму.\n", farmer_name);
+                running = 0;
+            } else {
+                printf("Сбежать домой можно только с лестницы вверх (%c)!\n", CELL_STAIRS_UP);
+            }
+        } else if (try_move(&map, &hero, command) &&
+                   map.cells[hero.y][hero.x] == CELL_STAIRS_DOWN) {
+            if (!descend(&map, &hero, &depth)) {
+                printf("Ошибка: не хватило памяти для нового этажа!\n");
+                running = 0;
+            }
+        }
+    }
+
+    free_map(&map);
+    printf("Достигнутая глубина: %d.\n", depth);
+    print_memory_report();
+}
