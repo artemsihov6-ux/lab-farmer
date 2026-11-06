@@ -2,6 +2,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <time.h>
+
+#include "dungeon.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -47,6 +50,7 @@
 #define MENU_FIND_ITEM 7
 #define MENU_DIARY 8
 #define MENU_VARIANT 9
+#define MENU_ADVENTURE 10
 
 /* ---------- Ввод ---------- */
 
@@ -360,6 +364,7 @@ void print_menu(const char farmer_name[])
     printf("[%d] Поиск предмета в рюкзаке по названию\n", MENU_FIND_ITEM);
     printf("[%d] Записать состояние в дневник фермера\n", MENU_DIARY);
     printf("[%d] Поиск по Энциклопедии фермера\n", MENU_VARIANT);
+    printf("[%d] Отправиться в приключение (подземелье)\n", MENU_ADVENTURE);
     printf("Выберите пункт: ");
 }
 
@@ -499,6 +504,7 @@ int main(void)
     SetConsoleCP(CP_UTF8);
     SetConsoleOutputCP(CP_UTF8);
 #endif
+    srand((unsigned int)time(NULL));
 
     ask_farmer_name(farmer_name);
     printf("Добро пожаловать на ферму, %s!\n", farmer_name);
@@ -570,6 +576,9 @@ int main(void)
             break;
         case MENU_VARIANT:
             run_encyclopedia_search();
+            break;
+        case MENU_ADVENTURE:
+            run_dungeon_adventure(farmer_name);
             break;
         default:
             printf("Такого пункта меню нет.\n");
