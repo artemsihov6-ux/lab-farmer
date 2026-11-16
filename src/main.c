@@ -1,185 +1,139 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <time.h>
 
 #include "utils.h"
+#include "player.h"
 #include "dungeon.h"
 
 #ifdef _WIN32
 #include <windows.h>
 #endif
 
-#define INVENTORY_SIZE 10
-#define FARMER_NAME_LEN 33 /* 32 символа + '\0' */
+/* Пункты главного меню */
+enum MenuItem {
+    MENU_EXIT = 0,
+    MENU_CREATE_PLAYER,
+    MENU_PLAYER_CARD,
+    MENU_TIME,
+    MENU_PUT_ITEM,
+    MENU_DROP_ITEM,
+    MENU_INVERT,
+    MENU_FIND_ITEM,
+    MENU_DIARY,
+    MENU_ENCYCLOPEDIA,
+    MENU_ADVENTURE
+};
 
-#define ITEM_EMPTY 0
-#define ITEM_WOOD 1
-#define ITEM_STONE 2
-#define ITEM_SEEDS 3
-#define ITEM_WATERING_CAN 4
-#define ITEM_HOE 5
-#define ITEM_CARROT 6
-#define ITEM_WHEAT 7
-#define ITEM_EGG 8
-#define ITEM_MILK 9
+/* Пункты подменю времени */
+enum TimeMenuItem {
+    TIME_MENU_BACK = 0,
+    TIME_MENU_CLOCK,
+    TIME_MENU_WORK
+};
 
-#define MENU_EXIT 0
-#define MENU_CLOCK 1
-#define MENU_WORK 2
-#define MENU_SHOW_INVENTORY 3
-#define MENU_PUT_ITEM 4
-#define MENU_DROP_ITEM 5
-#define MENU_INVERT 6
-#define MENU_FIND_ITEM 7
-#define MENU_DIARY 8
-#define MENU_VARIANT 9
-#define MENU_ADVENTURE 10
+/* Состояние всей игры: персонаж, время и каталог названий предметов */
+struct GameState {
+    struct Player *player; /* NULL, пока персонаж не создан */
+    struct GameTime now;
+    char item_names[MAX_ITEMS][MAX_NAME_LEN];
+};
 
-/* ---------- Инвентарь ---------- */
+/* ---------- Запуск и завершение ---------- */
 
-/* Записывает в found_slots номера слотов с предметом item_id, возвращает их количество */
-static int find_slots(const int inventory[], int item_id, int found_slots[])
+static void setup_console(void)
 {
-    int count = 0;
-    int i;
-
-    for (i = 0; i < INVENTORY_SIZE; i++) {
-        if (inventory[i] == item_id) {
-            found_slots[count] = i;
-            count++;
-        }
-    }
-    return count;
+#ifdef _WIN32
+    /* русские буквы в консоли Windows: ввод и вывод в UTF-8 */
+    SetConsoleCP(CP_UTF8);
+    SetConsoleOutputCP(CP_UTF8);
+#endif
 }
 
-/* Разворачивает инвентарь без дополнительных массивов */
-static void reverse_inventory(int inventory[])
+static void game_init(struct GameState *game)
 {
-    int temp;
-    int i;
-
-    for (i = 0; i < INVENTORY_SIZE / 2; i++) {
-        temp = inventory[i];
-        inventory[i] = inventory[INVENTORY_SIZE - 1 - i];
-        inventory[INVENTORY_SIZE - 1 - i] = temp;
+    game->player = NULL;
+    time_reset(&game->now);
+    if (!load_item_names(game->item_names)) {
+        printf("Предупреждение: файл %s не найден, использованы названия по умолчанию.\n", ITEMS_FILE);
     }
 }
 
-static void print_inventory(const int inventory[], char names[][MAX_NAME_LEN])
+/* Освобождает всю динамическую память перед выходом */
+static void game_shutdown(struct GameState *game)
 {
-    int i;
-
-    for (i = 0; i < INVENTORY_SIZE; i++) {
-        printf("Слот %d: [%d] - %s\n", i, inventory[i], names[inventory[i]]);
-    }
+    player_destroy(&game->player);
+    printf("До встречи на ферме!\n");
 }
 
-static void print_inventory_ids(const int inventory[])
+/* ---------- Персонаж ---------- */
+
+/* Проверяет, что персонаж создан; если нет - печатает предупреждение */
+static int has_player(const struct GameState *game)
 {
-    int i;
-
-    for (i = 0; i < INVENTORY_SIZE; i++) {
-        printf("%d ", inventory[i]);
-    }
-    printf("\n");
-}
-
-static void run_put_item(int inventory[])
-{
-    int slot;
-    int item;
-
-    printf("Введите индекс слота (от 0 до %d): ", INVENTORY_SIZE - 1);
-    if (!read_int_in_range(0, INVENTORY_SIZE - 1, &slot)) {
-        return;
-    }
-    printf("Введите ID предмета (от %d до %d): ", ITEM_EMPTY, MAX_ITEMS - 1);
-    if (!read_int_in_range(ITEM_EMPTY, MAX_ITEMS - 1, &item)) {
-        return;
-    }
-    inventory[slot] = item;
-}
-
-static void run_drop_item(int inventory[])
-{
-    int slot;
-
-    printf("Введите индекс слота (от 0 до %d): ", INVENTORY_SIZE - 1);
-    if (!read_int_in_range(0, INVENTORY_SIZE - 1, &slot)) {
-        return;
-    }
-    inventory[slot] = ITEM_EMPTY;
-}
-
-static void run_invert(int inventory[])
-{
-    printf("Инвентарь до: ");
-    print_inventory_ids(inventory);
-    reverse_inventory(inventory);
-    printf("Инвентарь после: ");
-    print_inventory_ids(inventory);
-}
-
-/* Спрашивает название предмета и показывает, в каких слотах он лежит */
-static void run_find_item(const int inventory[], char names[][MAX_NAME_LEN])
-{
-    char name[MAX_NAME_LEN];
-    int found_slots[INVENTORY_SIZE];
-    int item_id;
-    int count;
-    int i;
-
-    printf("Введите название предмета: ");
-    if (!read_line(name, MAX_NAME_LEN)) {
-        return;
-    }
-
-    item_id = find_item_id(names, name);
-    if (item_id < 0) {
-        printf("В каталоге нет предмета \"%s\".\n", name);
-        return;
-    }
-
-    count = find_slots(inventory, item_id, found_slots);
-    if (count == 0) {
-        printf("Предмета \"%s\" нет в рюкзаке.\n", name);
-        return;
-    }
-
-    printf("Предмет \"%s\" лежит в слотах:", name);
-    for (i = 0; i < count; i++) {
-        printf(" %d", found_slots[i]);
-    }
-    printf("\n");
-}
-
-/* ---------- Дневник ---------- */
-
-/* Дописывает в diary.txt имя, время и инвентарь; возвращает 1 при успехе, 0 при ошибке файла */
-static int write_diary(const char farmer_name[], const struct GameTime *now,
-                       const int inventory[], char names[][MAX_NAME_LEN])
-{
-    FILE *file = fopen(DIARY_FILE, "a");
-    int i;
-
-    if (file == NULL) {
+    if (game->player == NULL) {
+        printf("Персонаж ещё не создан. Сначала выберите пункт [%d].\n", MENU_CREATE_PLAYER);
         return 0;
     }
-
-    fprintf(file, "=== Дневник фермера %s ===\n", farmer_name);
-    fprintf(file, "Время: День %d, %02d:00\n", now->day, now->hour);
-    fprintf(file, "Инвентарь:\n");
-    for (i = 0; i < INVENTORY_SIZE; i++) {
-        fprintf(file, "  Слот %d: %s\n", i, names[inventory[i]]);
-    }
-    fprintf(file, "\n");
-
-    fclose(file);
     return 1;
 }
 
-/* ---------- Время ---------- */
+/* Спрашивает подтверждение удаления старого персонажа; возвращает 1, если игрок согласен */
+static int confirm_player_removal(const struct Player *player)
+{
+    int answer;
+
+    printf("Персонаж %s уже существует. Точно удалить его и создать нового? (1 - да, 0 - нет): ",
+           player->name);
+    if (!read_int_in_range(0, 1, &answer)) {
+        return 0;
+    }
+    return answer;
+}
+
+/* Пункт меню: создать персонажа или пересоздать существующего */
+static void run_create_player(struct GameState *game)
+{
+    char name[PLAYER_NAME_LEN];
+
+    if (game->player != NULL) {
+        if (!confirm_player_removal(game->player)) {
+            printf("Персонаж %s остаётся на ферме.\n", game->player->name);
+            return;
+        }
+        player_destroy(&game->player);
+    }
+
+    if (!read_nonempty_line("Как вас зовут, фермер? ", name, PLAYER_NAME_LEN)) {
+        return;
+    }
+    game->player = player_create(name);
+    if (game->player == NULL) {
+        printf("Ошибка: не хватило памяти для персонажа!\n");
+        return;
+    }
+    printf("Добро пожаловать на ферму, %s!\n", game->player->name);
+}
+
+static void run_diary(struct GameState *game)
+{
+    if (player_write_diary(game->player, &game->now, game->item_names)) {
+        printf("Запись добавлена в %s.\n", DIARY_FILE);
+    } else {
+        printf("Ошибка: не удалось открыть файл %s!\n", DIARY_FILE);
+    }
+}
+
+/* ---------- Подменю времени ---------- */
+
+static void print_time_menu(void)
+{
+    printf("\n--- Время и режим дня ---\n");
+    printf("[%d] Назад в главное меню\n", TIME_MENU_BACK);
+    printf("[%d] Посмотреть на часы\n", TIME_MENU_CLOCK);
+    printf("[%d] Промотать время (Поработать)\n", TIME_MENU_WORK);
+    printf("Выберите пункт: ");
+}
 
 static void run_work(struct GameTime *now)
 {
@@ -197,101 +151,138 @@ static void run_work(struct GameTime *now)
     time_print(now);
 }
 
-/* ---------- Меню ---------- */
-
-static void print_menu(const char farmer_name[])
+static void run_time_menu(struct GameState *game)
 {
-    printf("\n===== Ферма: %s =====\n", farmer_name);
-    printf("[%d] Выход\n", MENU_EXIT);
-    printf("[%d] Посмотреть на часы\n", MENU_CLOCK);
-    printf("[%d] Промотать время (Поработать)\n", MENU_WORK);
-    printf("[%d] Посмотреть инвентарь\n", MENU_SHOW_INVENTORY);
-    printf("[%d] Положить предмет в слот\n", MENU_PUT_ITEM);
-    printf("[%d] Выбросить предмет\n", MENU_DROP_ITEM);
-    printf("[%d] Инверсия карманов\n", MENU_INVERT);
-    printf("[%d] Поиск предмета в рюкзаке по названию\n", MENU_FIND_ITEM);
-    printf("[%d] Записать состояние в дневник фермера\n", MENU_DIARY);
-    printf("[%d] Поиск по Энциклопедии фермера\n", MENU_VARIANT);
-    printf("[%d] Отправиться в приключение (подземелье)\n", MENU_ADVENTURE);
-    printf("Выберите пункт: ");
-}
-
-/* ---------- Главная функция ---------- */
-
-int main(void)
-{
-    struct GameTime now;
-    int inventory[INVENTORY_SIZE] = {
-        ITEM_WOOD, ITEM_STONE, ITEM_SEEDS, ITEM_WATERING_CAN, ITEM_HOE,
-        ITEM_CARROT, ITEM_WHEAT, ITEM_EGG, ITEM_MILK, ITEM_EMPTY
-    };
-    char farmer_name[FARMER_NAME_LEN];
-    char item_names[MAX_ITEMS][MAX_NAME_LEN];
     int choice;
 
-#ifdef _WIN32
-    /* русские буквы в консоли Windows: ввод и вывод в UTF-8 */
-    SetConsoleCP(CP_UTF8);
-    SetConsoleOutputCP(CP_UTF8);
-#endif
-    srand((unsigned int)time(NULL));
-    time_reset(&now);
-
-    if (!read_nonempty_line("Как вас зовут, фермер? ", farmer_name, FARMER_NAME_LEN)) {
-        return 0;
-    }
-    printf("Добро пожаловать на ферму, %s!\n", farmer_name);
-
-    if (!load_item_names(item_names)) {
-        printf("Предупреждение: файл %s не найден, использованы названия по умолчанию.\n", ITEMS_FILE);
-    }
-
     while (1) {
-        print_menu(farmer_name);
+        print_time_menu();
         if (!read_int(&choice)) {
-            return 0; /* ввод закончился */
+            return;
         }
-
         switch (choice) {
-        case MENU_EXIT:
-            return 0;
-        case MENU_CLOCK:
-            time_print(&now);
+        case TIME_MENU_BACK:
+            return;
+        case TIME_MENU_CLOCK:
+            time_print(&game->now);
             break;
-        case MENU_WORK:
-            run_work(&now);
-            break;
-        case MENU_SHOW_INVENTORY:
-            print_inventory(inventory, item_names);
-            break;
-        case MENU_PUT_ITEM:
-            run_put_item(inventory);
-            break;
-        case MENU_DROP_ITEM:
-            run_drop_item(inventory);
-            break;
-        case MENU_INVERT:
-            run_invert(inventory);
-            break;
-        case MENU_FIND_ITEM:
-            run_find_item(inventory, item_names);
-            break;
-        case MENU_DIARY:
-            if (write_diary(farmer_name, &now, inventory, item_names)) {
-                printf("Запись добавлена в %s.\n", DIARY_FILE);
-            } else {
-                printf("Ошибка: не удалось открыть файл %s!\n", DIARY_FILE);
-            }
-            break;
-        case MENU_VARIANT:
-            run_encyclopedia_search();
-            break;
-        case MENU_ADVENTURE:
-            run_dungeon_adventure(farmer_name);
+        case TIME_MENU_WORK:
+            run_work(&game->now);
             break;
         default:
             printf("Такого пункта меню нет.\n");
             break;
         }
     }
+}
+
+/* ---------- Главное меню ---------- */
+
+static void print_menu(const struct GameState *game)
+{
+    if (game->player != NULL) {
+        printf("\n===== Ферма: %s =====\n", game->player->name);
+    } else {
+        printf("\n===== Ферма: персонаж не создан =====\n");
+    }
+    printf("[%d] Выход\n", MENU_EXIT);
+    printf("[%d] Создать / пересоздать персонажа\n", MENU_CREATE_PLAYER);
+    printf("[%d] Карточка персонажа\n", MENU_PLAYER_CARD);
+    printf("[%d] Время и режим дня\n", MENU_TIME);
+    printf("[%d] Положить предмет в слот\n", MENU_PUT_ITEM);
+    printf("[%d] Выбросить предмет\n", MENU_DROP_ITEM);
+    printf("[%d] Инверсия карманов\n", MENU_INVERT);
+    printf("[%d] Поиск предмета в рюкзаке по названию\n", MENU_FIND_ITEM);
+    printf("[%d] Записать состояние в дневник фермера\n", MENU_DIARY);
+    printf("[%d] Поиск по Энциклопедии фермера\n", MENU_ENCYCLOPEDIA);
+    printf("[%d] Отправиться в приключение (подземелье)\n", MENU_ADVENTURE);
+    printf("Выберите пункт: ");
+}
+
+/* Нужен ли для этого пункта меню созданный персонаж */
+static int menu_needs_player(int choice)
+{
+    switch (choice) {
+    case MENU_PLAYER_CARD:
+    case MENU_PUT_ITEM:
+    case MENU_DROP_ITEM:
+    case MENU_INVERT:
+    case MENU_FIND_ITEM:
+    case MENU_DIARY:
+    case MENU_ADVENTURE:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* Выполняет выбранный пункт меню; возвращает 0, если пора выходить из программы */
+static int handle_menu_choice(struct GameState *game, int choice)
+{
+    if (menu_needs_player(choice) && !has_player(game)) {
+        return 1;
+    }
+
+    switch (choice) {
+    case MENU_EXIT:
+        return 0;
+    case MENU_CREATE_PLAYER:
+        run_create_player(game);
+        break;
+    case MENU_PLAYER_CARD:
+        player_print_card(game->player, &game->now, game->item_names);
+        break;
+    case MENU_TIME:
+        run_time_menu(game);
+        break;
+    case MENU_PUT_ITEM:
+        player_put_item(game->player);
+        break;
+    case MENU_DROP_ITEM:
+        player_drop_item(game->player);
+        break;
+    case MENU_INVERT:
+        player_invert_inventory(game->player);
+        break;
+    case MENU_FIND_ITEM:
+        player_find_item(game->player, game->item_names);
+        break;
+    case MENU_DIARY:
+        run_diary(game);
+        break;
+    case MENU_ENCYCLOPEDIA:
+        run_encyclopedia_search();
+        break;
+    case MENU_ADVENTURE:
+        run_dungeon_adventure(game->player->name);
+        break;
+    default:
+        printf("Такого пункта меню нет.\n");
+        break;
+    }
+    return 1;
+}
+
+/* ---------- Главная функция ---------- */
+
+int main(void)
+{
+    struct GameState game;
+    int choice;
+    int running = 1;
+
+    setup_console();
+    srand((unsigned int)time(NULL));
+    game_init(&game);
+
+    while (running) {
+        print_menu(&game);
+        if (!read_int(&choice)) {
+            choice = MENU_EXIT; /* ввод закончился - выходим, освободив память */
+        }
+        running = handle_menu_choice(&game, choice);
+    }
+
+    game_shutdown(&game);
+    return 0;
 }
