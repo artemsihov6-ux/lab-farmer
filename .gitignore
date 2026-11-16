@@ -1,5 +1,6 @@
 *.exe
 *.o
+*.obj
 *.out
 .vs/
 .vscode/
@@ -7,7 +8,11 @@
 Debug/
 Release/
 x64/
+build/
+cmake-build-*/
+.DS_Store
 farmer
+game
 
 # Файлы, которые создаёт сама программа
 output.txt

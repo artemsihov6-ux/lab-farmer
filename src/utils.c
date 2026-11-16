@@ -16,6 +16,7 @@
 #define SEARCH_WORD_LEN 32
 #define UTF8_CYRILLIC_BYTES 2      /* одна русская буква в UTF-8 занимает 2 байта */
 #define ITEM_LINE_FORMAT "%d %31s" /* 31 = MAX_NAME_LEN - 1 */
+#define ITEM_LINE_FIELDS 2           /* в строке каталога два поля: ID и название */
 
 /* ---------- Ввод ---------- */
 
@@ -212,7 +213,7 @@ int load_item_names(char names[][MAX_NAME_LEN])
         return 0;
     }
 
-    while (fscanf(file, ITEM_LINE_FORMAT, &id, name) == 2) {
+    while (fscanf(file, ITEM_LINE_FORMAT, &id, name) == ITEM_LINE_FIELDS) {
         if (id >= 0 && id < MAX_ITEMS) {
             strcpy(names[id], name);
         }
