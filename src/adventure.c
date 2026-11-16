@@ -28,6 +28,7 @@ enum Command {
 enum AdventureState {
     ADV_CONTINUE = 0, /* поход продолжается */
     ADV_RETURNED,     /* герой сам вернулся домой */
+    ADV_FAINTED,      /* обморок: кончились силы или наступила ночь */
     ADV_ERROR         /* не хватило памяти или закончился ввод */
 };
 
@@ -108,25 +109,50 @@ static enum Direction command_to_direction(enum Command command)
 
 /* ---------- Ходы ---------- */
 
-/* Спуск на следующий этаж: старая карта удаляется, генерируется новая */
-static enum AdventureState descend(struct Player *player, struct Map *map)
+/* Герой падает без сил, если выносливость на нуле или наступила ночь */
+static int is_fainted(const struct Player *player, const struct GameTime *now)
 {
+    return player->stamina == 0 || time_is_night(now);
+}
+
+/* Золото за переход на этаж floor */
+static int floor_reward(int floor)
+{
+    return GOLD_BASE_REWARD * floor;
+}
+
+/* Спуск на следующий этаж: тратит силы и время, приносит золото, старая карта удаляется */
+static enum AdventureState descend(struct Player *player, struct Map *map, struct GameTime *now)
+{
+    int reward;
+
     if (!map_next_floor(map, &player->x, &player->y)) {
         printf("Ошибка: не хватило памяти для нового этажа!\n");
         return ADV_ERROR;
     }
-    printf("Вы спускаетесь по лестнице на этаж %d. Старый этаж стёрт из памяти.\n", map->floor);
-    return ADV_CONTINUE;
+    player_spend_stamina(player, FLOOR_STAMINA_COST);
+    time_add_hours(now, FLOOR_TIME_COST);
+    reward = floor_reward(map->floor);
+    player->gold += reward;
+    printf("Вы спускаетесь на этаж %d: -%d выносливости, +%d ч., награда %d золота.\n",
+           map->floor, FLOOR_STAMINA_COST, FLOOR_TIME_COST, reward);
+
+    return is_fainted(player, now) ? ADV_FAINTED : ADV_CONTINUE;
 }
 
-/* Шаг по карте; если герой встал на лестницу вниз - спуск */
-static enum AdventureState make_step(struct Player *player, struct Map *map, enum Direction direction)
+/* Шаг по карте: тратит выносливость; если герой встал на лестницу вниз - спуск */
+static enum AdventureState make_step(struct Player *player, struct Map *map, struct GameTime *now,
+                                     enum Direction direction)
 {
     if (!map_try_move(map, &player->x, &player->y, direction)) {
         return ADV_CONTINUE;
     }
+    player_spend_stamina(player, STEP_STAMINA_COST);
+    if (is_fainted(player, now)) {
+        return ADV_FAINTED;
+    }
     if (map_cell(map, player->x, player->y) == CELL_STAIRS_DOWN) {
-        return descend(player, map);
+        return descend(player, map, now);
     }
     return ADV_CONTINUE;
 }
@@ -138,28 +164,85 @@ static enum AdventureState try_go_home(const struct Player *player, const struct
         printf("Вернуться домой можно только с лестницы вверх (%c)!\n", CELL_STAIRS_UP);
         return ADV_CONTINUE;
     }
-    printf("%s поднимается по лестнице и возвращается на ферму.\n", player->name);
     return ADV_RETURNED;
 }
 
-static enum AdventureState handle_command(struct Player *player, struct Map *map, enum Command command)
+static enum AdventureState handle_command(struct Player *player, struct Map *map,
+                                          struct GameTime *now, enum Command command)
 {
     if (command == CMD_HOME) {
         return try_go_home(player, map);
     }
-    return make_step(player, map, command_to_direction(command));
+    return make_step(player, map, now, command_to_direction(command));
+}
+
+/* ---------- Вывод ---------- */
+
+/* Строка состояния героя под картой */
+static void print_hud(const struct Player *player, const struct Map *map, const struct GameTime *now)
+{
+    printf("HP: %d/%d | Выносливость: %d/%d | Золото: %d | Этаж: %d | Время: %02d:00\n",
+           player->hp, player->max_hp, player->stamina, player->max_stamina,
+           player->gold, map->floor, now->hour);
+}
+
+/* ---------- Начало и конец похода ---------- */
+
+/* Допуск к походу: нужен персонаж, силы и не ночное время */
+static int can_start_adventure(const struct Player *player, const struct GameTime *now)
+{
+    if (player == NULL) {
+        printf("Персонаж ещё не создан.\n");
+        return 0;
+    }
+    if (player->stamina == 0) {
+        printf("Выносливость на нуле - в поход идти нельзя. Сначала отдохните.\n");
+        return 0;
+    }
+    if (time_is_night(now)) {
+        printf("На часах %02d:00 - ночью в подземелье не ходят. Пора спать.\n", now->hour);
+        return 0;
+    }
+    return 1;
+}
+
+/* Обморок: спасатели доставляют героя домой и забирают половину золота */
+static void evacuate(struct Player *player, const struct GameTime *now)
+{
+    int fee = player->gold / EVACUATION_GOLD_DIVIDER;
+
+    if (player->stamina == 0) {
+        printf("Выносливость на нуле - %s падает без сил!\n", player->name);
+    } else {
+        printf("На часах %02d:00 - %s засыпает на ходу и падает без сил!\n", now->hour, player->name);
+    }
+    player->gold -= fee;
+    printf("Спасательная служба доставила героя домой и забрала за услуги %d золота. Осталось: %d.\n",
+           fee, player->gold);
+}
+
+/* Подводит итог похода в зависимости от того, чем он закончился */
+static void finish_adventure(struct Player *player, const struct GameTime *now,
+                             enum AdventureState state, int gold_before)
+{
+    if (state == ADV_FAINTED) {
+        evacuate(player, now);
+    } else if (state == ADV_RETURNED) {
+        printf("%s поднимается по лестнице и возвращается на ферму. Заработано золота: %d.\n",
+               player->name, player->gold - gold_before);
+    }
 }
 
 /* ---------- Приключение ---------- */
 
-void run_adventure(struct Player *player)
+void run_adventure(struct Player *player, struct GameTime *now)
 {
     struct Map *map;
     enum AdventureState state = ADV_CONTINUE;
     enum Command command;
+    int gold_before;
 
-    if (player == NULL) {
-        printf("Персонаж ещё не создан.\n");
+    if (!can_start_adventure(player, now)) {
         return;
     }
 
@@ -169,18 +252,21 @@ void run_adventure(struct Player *player)
         map_destroy(&map);
         return;
     }
+    gold_before = player->gold;
     printf("%s спускается в подземелье. Вокруг густой туман - видно лишь на %d клетки.\n",
            player->name, FOG_RADIUS);
 
     while (state == ADV_CONTINUE) {
         map_print(map, player->x, player->y, FOG_RADIUS);
+        print_hud(player, map, now);
         if (!read_command(&command)) {
             state = ADV_ERROR; /* ввод закончился */
         } else {
-            state = handle_command(player, map, command);
+            state = handle_command(player, map, now, command);
         }
     }
 
     printf("Пройдено этажей: %d.\n", map->floor - 1);
     map_destroy(&map);
+    finish_adventure(player, now, state, gold_before);
 }

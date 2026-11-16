@@ -7,8 +7,18 @@
  */
 
 #include "player.h"
+#include "utils.h"
 
-/* Запускает приключение и возвращает управление в меню, когда герой окажется дома */
-void run_adventure(struct Player *player);
+#define STEP_STAMINA_COST 1  /* выносливость за один успешный шаг */
+#define FLOOR_STAMINA_COST 5 /* выносливость за переход на новый этаж */
+#define FLOOR_TIME_COST 1    /* часов уходит на переход на новый этаж */
+#define GOLD_BASE_REWARD 20  /* награда за этаж = GOLD_BASE_REWARD * номер этажа */
+#define EVACUATION_GOLD_DIVIDER 2 /* спасатели забирают половину золота */
+
+/*
+ * Запускает приключение и возвращает управление в меню, когда герой окажется дома.
+ * В поход не пускают без персонажа, с нулевой выносливостью и ночью (с 02:00).
+ */
+void run_adventure(struct Player *player, struct GameTime *now);
 
 #endif /* ADVENTURE_H */

@@ -53,6 +53,12 @@ void player_destroy(struct Player **player);
 /* Отдых: полностью восстанавливает здоровье и выносливость */
 void player_rest(struct Player *player);
 
+/* Тратит выносливость (не ниже нуля) */
+void player_spend_stamina(struct Player *player, int amount);
+
+/* Отнимает здоровье (не ниже нуля) */
+void player_take_damage(struct Player *player, int amount);
+
 /* ---------- Вывод ---------- */
 
 void player_print_card(const struct Player *player, const struct GameTime *now,

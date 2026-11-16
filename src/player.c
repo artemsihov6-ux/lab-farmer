@@ -61,6 +61,22 @@ void player_rest(struct Player *player)
     player->stamina = player->max_stamina;
 }
 
+void player_spend_stamina(struct Player *player, int amount)
+{
+    player->stamina -= amount;
+    if (player->stamina < 0) {
+        player->stamina = 0;
+    }
+}
+
+void player_take_damage(struct Player *player, int amount)
+{
+    player->hp -= amount;
+    if (player->hp < 0) {
+        player->hp = 0;
+    }
+}
+
 /* ---------- Вывод ---------- */
 
 static void print_inventory(const struct Player *player, char names[][MAX_NAME_LEN])

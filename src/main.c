@@ -277,7 +277,7 @@ static int handle_menu_choice(struct GameState *game, int choice)
         run_encyclopedia_search();
         break;
     case MENU_ADVENTURE:
-        run_adventure(game->player);
+        run_adventure(game->player, &game->now);
         break;
     default:
         printf("Такого пункта меню нет.\n");

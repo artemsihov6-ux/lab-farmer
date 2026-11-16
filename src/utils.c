@@ -38,6 +38,7 @@ int read_line(char str[], int size)
 {
     int c;
 
+    fflush(stdout); /* приглашение к вводу должно появиться на экране до чтения */
     if (fgets(str, size, stdin) == NULL) {
         str[0] = '\0';
         return 0;
