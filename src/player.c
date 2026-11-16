@@ -38,6 +38,7 @@ struct Player *player_create(const char name[])
     player->x = 0;
     player->y = 0;
     fill_start_inventory(player->inventory);
+    lantern_init(&player->lantern);
 
     printf("Память под структуру персонажа выделена по адресу %p\n", (void *)player);
     return player;
@@ -106,6 +107,7 @@ void player_print_card(const struct Player *player, const struct GameTime *now,
     printf("Здоровье:     %d/%d\n", player->hp, player->max_hp);
     printf("Выносливость: %d/%d\n", player->stamina, player->max_stamina);
     printf("Золото:       %d\n", player->gold);
+    lantern_print_status(&player->lantern);
     time_print(now);
     printf("Инвентарь:\n");
     print_inventory(player, names);
@@ -233,6 +235,8 @@ int player_write_diary(const struct Player *player, const struct GameTime *now,
     fprintf(file, "Время: День %d, %02d:00\n", now->day, now->hour);
     fprintf(file, "Здоровье: %d/%d, выносливость: %d/%d, золото: %d\n",
             player->hp, player->max_hp, player->stamina, player->max_stamina, player->gold);
+    fprintf(file, "Фонарь: %s, масло: %d/%d\n",
+            lantern_mode_name(player->lantern.mode), player->lantern.oil, OIL_MAX);
     fprintf(file, "Инвентарь:\n");
     for (i = 0; i < INVENTORY_SIZE; i++) {
         fprintf(file, "  Слот %d: %s\n", i, names[player->inventory[i]]);

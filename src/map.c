@@ -103,7 +103,8 @@ static int is_border(const struct Map *map, int x, int y)
 
 static int is_passable(char cell)
 {
-    return cell == CELL_FLOOR || cell == CELL_STAIRS_UP || cell == CELL_STAIRS_DOWN;
+    return cell == CELL_FLOOR || cell == CELL_STAIRS_UP || cell == CELL_STAIRS_DOWN ||
+           cell == CELL_CACHE;
 }
 
 /* Соседняя точка в направлении direction */
@@ -136,6 +137,13 @@ char map_cell(const struct Map *map, int x, int y)
         return CELL_WALL;
     }
     return map->cells[y][x];
+}
+
+void map_set_cell(struct Map *map, int x, int y, char cell)
+{
+    if (is_inside(map, x, y)) {
+        map->cells[y][x] = cell;
+    }
 }
 
 /* ---------- Генерация этажа ---------- */
@@ -318,6 +326,21 @@ static int build_floor(struct Map *map, struct Point *hero)
     return place_objects(map, hero);
 }
 
+/* Прячет на этаже несколько тайников с золотом (вариант 7: их видно только при ярком фонаре) */
+static void place_caches(struct Map *map, struct Point hero)
+{
+    struct Point cache;
+    int count = random_range(0, MAX_CACHES);
+    int i;
+
+    for (i = 0; i < count; i++) {
+        if (!pick_free_cell(map, hero, &cache)) {
+            return; /* свободные клетки закончились */
+        }
+        map->cells[cache.y][cache.x] = CELL_CACHE;
+    }
+}
+
 int map_next_floor(struct Map *map, int *hero_x, int *hero_y)
 {
     struct Point hero;
@@ -333,6 +356,7 @@ int map_next_floor(struct Map *map, int *hero_x, int *hero_y)
     if (!build_floor(map, &hero)) {
         return 0;
     }
+    place_caches(map, hero);
     *hero_x = hero.x;
     *hero_y = hero.y;
     return 1;
@@ -387,7 +411,16 @@ static int is_visible(int hero_x, int hero_y, int x, int y, int view_radius)
     return dx * dx + dy * dy <= view_radius * view_radius;
 }
 
-void map_print(const struct Map *map, int hero_x, int hero_y, int view_radius)
+/* Символ, которым клетка рисуется на экране; незамеченный тайник выглядит как обычный пол */
+static char cell_symbol(char cell, int show_caches)
+{
+    if (cell == CELL_CACHE && !show_caches) {
+        return CELL_FLOOR;
+    }
+    return cell;
+}
+
+void map_print(const struct Map *map, int hero_x, int hero_y, int view_radius, int show_caches)
 {
     int x;
     int y;
@@ -398,7 +431,7 @@ void map_print(const struct Map *map, int hero_x, int hero_y, int view_radius)
             if (x == hero_x && y == hero_y) {
                 putchar(CELL_HERO);
             } else if (is_visible(hero_x, hero_y, x, y, view_radius)) {
-                putchar(map->cells[y][x]);
+                putchar(cell_symbol(map->cells[y][x], show_caches));
             } else {
                 putchar(CELL_FOG);
             }
@@ -406,6 +439,8 @@ void map_print(const struct Map *map, int hero_x, int hero_y, int view_radius)
         }
         putchar('\n');
     }
-    printf("%c - вы, %c - стена, %c/%c - камень/сталагмит, %c - вниз, %c - вверх (домой), %c - туман\n",
-           CELL_HERO, CELL_WALL, CELL_ROCK, CELL_STALAGMITE, CELL_STAIRS_DOWN, CELL_STAIRS_UP, CELL_FOG);
+    printf("%c - вы, %c - стена, %c/%c - камень/сталагмит, %c - вниз, %c - вверх (домой), "
+           "%c - тайник, %c - туман\n",
+           CELL_HERO, CELL_WALL, CELL_ROCK, CELL_STALAGMITE, CELL_STAIRS_DOWN, CELL_STAIRS_UP,
+           CELL_CACHE, CELL_FOG);
 }

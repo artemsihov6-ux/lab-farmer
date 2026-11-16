@@ -6,12 +6,13 @@
  */
 
 #include "utils.h"
+#include "lantern.h"
 
 #define PLAYER_NAME_LEN 33 /* 32 символа + '\0' */
 #define INVENTORY_SIZE 10
 
 #define START_HP 100
-#define START_STAMINA 50
+#define START_STAMINA 100
 #define START_GOLD 20
 
 /* Коды предметов (совпадают с ID в items.txt) */
@@ -38,6 +39,7 @@ struct Player {
     int x; /* координаты на карте приключения: столбец */
     int y; /* и строка */
     int inventory[INVENTORY_SIZE];
+    struct Lantern lantern; /* вариант 7: походный фонарь */
 };
 
 /* ---------- Жизненный цикл ---------- */

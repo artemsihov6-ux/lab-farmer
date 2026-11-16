@@ -22,7 +22,8 @@ enum MenuItem {
     MENU_FIND_ITEM,
     MENU_DIARY,
     MENU_ENCYCLOPEDIA,
-    MENU_ADVENTURE
+    MENU_ADVENTURE,
+    MENU_BUY_OIL
 };
 
 /* Пункты подменю времени */
@@ -219,6 +220,7 @@ static void print_menu(const struct GameState *game)
     printf("[%d] Записать состояние в дневник фермера\n", MENU_DIARY);
     printf("[%d] Поиск по Энциклопедии фермера\n", MENU_ENCYCLOPEDIA);
     printf("[%d] Отправиться в приключение (подземелье)\n", MENU_ADVENTURE);
+    printf("[%d] Купить масло для фонаря\n", MENU_BUY_OIL);
     printf("Выберите пункт: ");
 }
 
@@ -233,6 +235,7 @@ static int menu_needs_player(int choice)
     case MENU_FIND_ITEM:
     case MENU_DIARY:
     case MENU_ADVENTURE:
+    case MENU_BUY_OIL:
         return 1;
     default:
         return 0;
@@ -278,6 +281,9 @@ static int handle_menu_choice(struct GameState *game, int choice)
         break;
     case MENU_ADVENTURE:
         run_adventure(game->player, &game->now);
+        break;
+    case MENU_BUY_OIL:
+        lantern_buy_oil(&game->player->lantern, &game->player->gold);
         break;
     default:
         printf("Такого пункта меню нет.\n");

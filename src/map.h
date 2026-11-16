@@ -8,7 +8,7 @@
 
 #define MAP_MIN_SIZE 5
 #define MAP_MAX_SIZE 30
-#define FOG_RADIUS 4 /* радиус видимости вокруг героя (вариант 2: от 3 до 5) */
+#define MAX_CACHES 3 /* сколько тайников может быть на одном этаже */
 
 /* Типы клеток карты; значение - символ, которым клетка рисуется на экране */
 enum CellType {
@@ -18,6 +18,7 @@ enum CellType {
     CELL_STALAGMITE = 'T',
     CELL_STAIRS_DOWN = 'D',
     CELL_STAIRS_UP = 'U',
+    CELL_CACHE = '$', /* тайник с золотом, виден только при ярком фонаре */
     CELL_HERO = '@',
     CELL_FOG = '?'
 };
@@ -56,7 +57,13 @@ char map_cell(const struct Map *map, int x, int y);
 /* Пытается сдвинуть точку (x, y) в направлении direction; возвращает 1, если шаг сделан */
 int map_try_move(const struct Map *map, int *x, int *y, enum Direction direction);
 
-/* Рисует карту: герой видит клетки только в радиусе view_radius */
-void map_print(const struct Map *map, int hero_x, int hero_y, int view_radius);
+/* Заменяет клетку с координатами x, y (например, когда герой забрал тайник) */
+void map_set_cell(struct Map *map, int x, int y, char cell);
+
+/*
+ * Рисует карту: герой видит клетки только в радиусе view_radius.
+ * Тайники рисуются, только если show_caches не равен нулю.
+ */
+void map_print(const struct Map *map, int hero_x, int hero_y, int view_radius, int show_caches);
 
 #endif /* MAP_H */

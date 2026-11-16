@@ -4,6 +4,7 @@
 
 #include "adventure.h"
 #include "map.h"
+#include "lantern.h"
 #include "utils.h"
 
 #define COMMAND_LEN 16
@@ -13,6 +14,7 @@
 #define KEY_DOWN 'S'
 #define KEY_RIGHT 'D'
 #define KEY_HOME 'Q'
+#define KEY_LANTERN 'L'
 
 /* Команды игрока в походе */
 enum Command {
@@ -21,6 +23,7 @@ enum Command {
     CMD_DOWN,
     CMD_LEFT,
     CMD_RIGHT,
+    CMD_LANTERN,
     CMD_HOME
 };
 
@@ -28,7 +31,7 @@ enum Command {
 enum AdventureState {
     ADV_CONTINUE = 0, /* поход продолжается */
     ADV_RETURNED,     /* герой сам вернулся домой */
-    ADV_FAINTED,      /* обморок: кончились силы или наступила ночь */
+    ADV_FAINTED,      /* обморок: кончились силы, здоровье или наступила ночь */
     ADV_ERROR         /* не хватило памяти или закончился ввод */
 };
 
@@ -61,6 +64,8 @@ static enum Command key_to_command(char key)
         return CMD_LEFT;
     case KEY_RIGHT:
         return CMD_RIGHT;
+    case KEY_LANTERN:
+        return CMD_LANTERN;
     case KEY_HOME:
         return CMD_HOME;
     default:
@@ -75,8 +80,8 @@ static int read_command(enum Command *command)
     char key;
 
     while (1) {
-        printf("Ход (%c - вверх, %c - влево, %c - вниз, %c - вправо, %c - вернуться домой): ",
-               KEY_UP, KEY_LEFT, KEY_DOWN, KEY_RIGHT, KEY_HOME);
+        printf("Ход (%c - вверх, %c - влево, %c - вниз, %c - вправо, %c - фонарь, %c - вернуться домой): ",
+               KEY_UP, KEY_LEFT, KEY_DOWN, KEY_RIGHT, KEY_LANTERN, KEY_HOME);
         if (!read_line(line, COMMAND_LEN)) {
             return 0;
         }
@@ -86,8 +91,8 @@ static int read_command(enum Command *command)
                 return 1;
             }
         }
-        printf("Неизвестная команда. Введите одну букву: %c, %c, %c, %c или %c.\n",
-               KEY_UP, KEY_LEFT, KEY_DOWN, KEY_RIGHT, KEY_HOME);
+        printf("Неизвестная команда. Введите одну букву: %c, %c, %c, %c, %c или %c.\n",
+               KEY_UP, KEY_LEFT, KEY_DOWN, KEY_RIGHT, KEY_LANTERN, KEY_HOME);
     }
 }
 
@@ -109,16 +114,47 @@ static enum Direction command_to_direction(enum Command command)
 
 /* ---------- Ходы ---------- */
 
-/* Герой падает без сил, если выносливость на нуле или наступила ночь */
+/* Герой падает без сил, если выносливость или здоровье на нуле либо наступила ночь */
 static int is_fainted(const struct Player *player, const struct GameTime *now)
 {
-    return player->stamina == 0 || time_is_night(now);
+    return player->stamina == 0 || player->hp == 0 || time_is_night(now);
 }
 
-/* Золото за переход на этаж floor */
-static int floor_reward(int floor)
+/* Золото за переход на этаж floor; яркий фонарь даёт прибавку */
+static int floor_reward(const struct Player *player, int floor)
 {
-    return GOLD_BASE_REWARD * floor;
+    return lantern_apply_gold_bonus(&player->lantern, GOLD_BASE_REWARD * floor);
+}
+
+/* Вариант 7: фонарь на каждом шаге сжигает масло, а без света герой бьётся о камни */
+static void light_step(struct Player *player)
+{
+    if (player->lantern.mode == LIGHT_OFF) {
+        if (roll_chance(DARK_HIT_CHANCE)) {
+            player_take_damage(player, DARK_HIT_HP);
+            player_spend_stamina(player, DARK_HIT_STAMINA);
+            printf("Во тьме вы налетели на камни: -%d HP, -%d выносливости.\n",
+                   DARK_HIT_HP, DARK_HIT_STAMINA);
+        }
+        return;
+    }
+    if (lantern_burn(&player->lantern)) {
+        printf("Масло кончилось - фонарь погас! Дальше придётся брести во тьме.\n");
+    }
+}
+
+/* Вариант 7: при ярком свете герой замечает тайник под ногами и забирает золото */
+static void collect_cache(struct Player *player, struct Map *map)
+{
+    int gold;
+
+    if (map_cell(map, player->x, player->y) != CELL_CACHE || !lantern_shows_caches(&player->lantern)) {
+        return;
+    }
+    gold = random_range(CACHE_GOLD_MIN, CACHE_GOLD_MAX);
+    player->gold += gold;
+    map_set_cell(map, player->x, player->y, CELL_FLOOR);
+    printf("В ярком свете фонаря вы нашли тайник: +%d золота!\n", gold);
 }
 
 /* Спуск на следующий этаж: тратит силы и время, приносит золото, старая карта удаляется */
@@ -132,7 +168,7 @@ static enum AdventureState descend(struct Player *player, struct Map *map, struc
     }
     player_spend_stamina(player, FLOOR_STAMINA_COST);
     time_add_hours(now, FLOOR_TIME_COST);
-    reward = floor_reward(map->floor);
+    reward = floor_reward(player, map->floor);
     player->gold += reward;
     printf("Вы спускаетесь на этаж %d: -%d выносливости, +%d ч., награда %d золота.\n",
            map->floor, FLOOR_STAMINA_COST, FLOOR_TIME_COST, reward);
@@ -140,7 +176,7 @@ static enum AdventureState descend(struct Player *player, struct Map *map, struc
     return is_fainted(player, now) ? ADV_FAINTED : ADV_CONTINUE;
 }
 
-/* Шаг по карте: тратит выносливость; если герой встал на лестницу вниз - спуск */
+/* Шаг по карте: тратит выносливость и масло; если герой встал на лестницу вниз - спуск */
 static enum AdventureState make_step(struct Player *player, struct Map *map, struct GameTime *now,
                                      enum Direction direction)
 {
@@ -148,6 +184,8 @@ static enum AdventureState make_step(struct Player *player, struct Map *map, str
         return ADV_CONTINUE;
     }
     player_spend_stamina(player, STEP_STAMINA_COST);
+    light_step(player);
+    collect_cache(player, map);
     if (is_fainted(player, now)) {
         return ADV_FAINTED;
     }
@@ -173,6 +211,10 @@ static enum AdventureState handle_command(struct Player *player, struct Map *map
     if (command == CMD_HOME) {
         return try_go_home(player, map);
     }
+    if (command == CMD_LANTERN) {
+        lantern_choose_mode(&player->lantern);
+        return ADV_CONTINUE;
+    }
     return make_step(player, map, now, command_to_direction(command));
 }
 
@@ -184,11 +226,12 @@ static void print_hud(const struct Player *player, const struct Map *map, const 
     printf("HP: %d/%d | Выносливость: %d/%d | Золото: %d | Этаж: %d | Время: %02d:00\n",
            player->hp, player->max_hp, player->stamina, player->max_stamina,
            player->gold, map->floor, now->hour);
+    lantern_print_status(&player->lantern);
 }
 
 /* ---------- Начало и конец похода ---------- */
 
-/* Допуск к походу: нужен персонаж, силы и не ночное время */
+/* Допуск к походу: нужен персонаж, силы, здоровье и не ночное время */
 static int can_start_adventure(const struct Player *player, const struct GameTime *now)
 {
     if (player == NULL) {
@@ -197,6 +240,10 @@ static int can_start_adventure(const struct Player *player, const struct GameTim
     }
     if (player->stamina == 0) {
         printf("Выносливость на нуле - в поход идти нельзя. Сначала отдохните.\n");
+        return 0;
+    }
+    if (player->hp == 0) {
+        printf("Здоровье на нуле - в поход идти нельзя. Сначала отдохните.\n");
         return 0;
     }
     if (time_is_night(now)) {
@@ -211,7 +258,9 @@ static void evacuate(struct Player *player, const struct GameTime *now)
 {
     int fee = player->gold / EVACUATION_GOLD_DIVIDER;
 
-    if (player->stamina == 0) {
+    if (player->hp == 0) {
+        printf("Здоровье на нуле - %s теряет сознание!\n", player->name);
+    } else if (player->stamina == 0) {
         printf("Выносливость на нуле - %s падает без сил!\n", player->name);
     } else {
         printf("На часах %02d:00 - %s засыпает на ходу и падает без сил!\n", now->hour, player->name);
@@ -253,11 +302,12 @@ void run_adventure(struct Player *player, struct GameTime *now)
         return;
     }
     gold_before = player->gold;
-    printf("%s спускается в подземелье. Вокруг густой туман - видно лишь на %d клетки.\n",
-           player->name, FOG_RADIUS);
+    printf("%s спускается в подземелье. Вокруг густой туман - видно только то, что освещает фонарь.\n",
+           player->name);
 
     while (state == ADV_CONTINUE) {
-        map_print(map, player->x, player->y, FOG_RADIUS);
+        map_print(map, player->x, player->y, lantern_view_radius(player->lantern.mode),
+                  lantern_shows_caches(&player->lantern));
         print_hud(player, map, now);
         if (!read_command(&command)) {
             state = ADV_ERROR; /* ввод закончился */
