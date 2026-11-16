@@ -4,7 +4,7 @@
 
 #include "utils.h"
 #include "player.h"
-#include "dungeon.h"
+#include "adventure.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -167,7 +167,7 @@ static void run_sleep(struct GameState *game)
     }
     time_sleep_until_morning(&game->now);
     player_rest(game->player);
-    printf("%s выспался. Здоровье и выносливость полностью восстановлены.\n", game->player->name);
+    printf("Фермер %s выспался. Здоровье и выносливость полностью восстановлены.\n", game->player->name);
     time_print(&game->now);
 }
 
@@ -277,7 +277,7 @@ static int handle_menu_choice(struct GameState *game, int choice)
         run_encyclopedia_search();
         break;
     case MENU_ADVENTURE:
-        run_dungeon_adventure(game->player->name);
+        run_adventure(game->player);
         break;
     default:
         printf("Такого пункта меню нет.\n");
