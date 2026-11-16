@@ -159,6 +159,31 @@ void time_add_hours(struct GameTime *time, int hours)
     time->hour = total_hours % HOURS_IN_DAY;
 }
 
+int time_is_night(const struct GameTime *time)
+{
+    return time->hour >= NIGHT_LIMIT_HOUR && time->hour < WAKE_HOUR;
+}
+
+int time_hours_until_night(const struct GameTime *time)
+{
+    if (time_is_night(time)) {
+        return 0;
+    }
+    if (time->hour < NIGHT_LIMIT_HOUR) {
+        return NIGHT_LIMIT_HOUR - time->hour; /* уже после полуночи */
+    }
+    return HOURS_IN_DAY - time->hour + NIGHT_LIMIT_HOUR;
+}
+
+void time_sleep_until_morning(struct GameTime *time)
+{
+    /* после полуночи номер дня уже сменился, второй раз его прибавлять не нужно */
+    if (time->hour >= WAKE_HOUR) {
+        time->day++;
+    }
+    time->hour = WAKE_HOUR;
+}
+
 /* ---------- Каталог предметов ---------- */
 
 /* Заполняет каталог названиями по умолчанию */

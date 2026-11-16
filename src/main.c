@@ -29,7 +29,8 @@ enum MenuItem {
 enum TimeMenuItem {
     TIME_MENU_BACK = 0,
     TIME_MENU_CLOCK,
-    TIME_MENU_WORK
+    TIME_MENU_WAIT,
+    TIME_MENU_SLEEP
 };
 
 /* Состояние всей игры: персонаж, время и каталог названий предметов */
@@ -131,24 +132,43 @@ static void print_time_menu(void)
     printf("\n--- Время и режим дня ---\n");
     printf("[%d] Назад в главное меню\n", TIME_MENU_BACK);
     printf("[%d] Посмотреть на часы\n", TIME_MENU_CLOCK);
-    printf("[%d] Промотать время (Поработать)\n", TIME_MENU_WORK);
+    printf("[%d] Пропустить время (Ждать)\n", TIME_MENU_WAIT);
+    printf("[%d] Отдых (Лечь спать)\n", TIME_MENU_SLEEP);
     printf("Выберите пункт: ");
 }
 
-static void run_work(struct GameTime *now)
+/* Проматывает время вперёд, но не дальше ближайших 02:00 ночи */
+static void run_wait(struct GameTime *now)
 {
+    int max_hours = time_hours_until_night(now);
     int hours;
 
-    printf("Сколько часов поработать? ");
-    if (!read_int(&hours)) {
+    if (max_hours == 0) {
+        printf("На часах уже %02d:00 - ждать больше нельзя, фермеру пора спать.\n", now->hour);
         return;
     }
-    if (hours < 0) {
-        printf("Часы не могут быть отрицательными.\n");
+    printf("Сколько часов подождать (от 1 до %d, 0 - отмена)? До %02d:00 ночи дольше нельзя: ",
+           max_hours, NIGHT_LIMIT_HOUR);
+    if (!read_int_in_range(0, max_hours, &hours) || hours == 0) {
         return;
     }
     time_add_hours(now, hours);
     time_print(now);
+    if (time_is_night(now)) {
+        printf("Наступила глубокая ночь - пора ложиться спать.\n");
+    }
+}
+
+/* Сон до утра: время переводится на утро, силы героя восстанавливаются */
+static void run_sleep(struct GameState *game)
+{
+    if (!has_player(game)) {
+        return;
+    }
+    time_sleep_until_morning(&game->now);
+    player_rest(game->player);
+    printf("%s выспался. Здоровье и выносливость полностью восстановлены.\n", game->player->name);
+    time_print(&game->now);
 }
 
 static void run_time_menu(struct GameState *game)
@@ -166,8 +186,11 @@ static void run_time_menu(struct GameState *game)
         case TIME_MENU_CLOCK:
             time_print(&game->now);
             break;
-        case TIME_MENU_WORK:
-            run_work(&game->now);
+        case TIME_MENU_WAIT:
+            run_wait(&game->now);
+            break;
+        case TIME_MENU_SLEEP:
+            run_sleep(game);
             break;
         default:
             printf("Такого пункта меню нет.\n");

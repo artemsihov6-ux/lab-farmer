@@ -5,9 +5,11 @@
  * Модуль utils: ввод пользователя, строки, игровое время и работа с файлами.
  */
 
-#define START_DAY 1
-#define START_HOUR 8
 #define HOURS_IN_DAY 24
+#define NIGHT_LIMIT_HOUR 2 /* в 02:00 фермер обязан лечь спать */
+#define WAKE_HOUR 8        /* час, в который фермер просыпается */
+#define START_DAY 1
+#define START_HOUR WAKE_HOUR
 
 #define MAX_ITEMS 10
 #define MAX_NAME_LEN 32 /* 31 символ + '\0' */
@@ -54,6 +56,15 @@ int roll_chance(int percent);
 void time_reset(struct GameTime *time);
 void time_print(const struct GameTime *time);
 void time_add_hours(struct GameTime *time, int hours);
+
+/* Ночь (с 02:00 до подъёма): пора спать, ждать и гулять нельзя */
+int time_is_night(const struct GameTime *time);
+
+/* Сколько часов осталось до ближайших 02:00 ночи (0, если уже ночь) */
+int time_hours_until_night(const struct GameTime *time);
+
+/* Переводит часы на утро следующего дня */
+void time_sleep_until_morning(struct GameTime *time);
 
 /* ---------- Файлы ---------- */
 

@@ -48,6 +48,11 @@ struct Player *player_create(const char name[]);
 /* Освобождает память персонажа, печатает адрес и обнуляет указатель */
 void player_destroy(struct Player **player);
 
+/* ---------- Характеристики ---------- */
+
+/* Отдых: полностью восстанавливает здоровье и выносливость */
+void player_rest(struct Player *player);
+
 /* ---------- Вывод ---------- */
 
 void player_print_card(const struct Player *player, const struct GameTime *now,

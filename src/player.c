@@ -53,6 +53,14 @@ void player_destroy(struct Player **player)
     *player = NULL;
 }
 
+/* ---------- Характеристики ---------- */
+
+void player_rest(struct Player *player)
+{
+    player->hp = player->max_hp;
+    player->stamina = player->max_stamina;
+}
+
 /* ---------- Вывод ---------- */
 
 static void print_inventory(const struct Player *player, char names[][MAX_NAME_LEN])
