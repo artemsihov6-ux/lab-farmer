@@ -65,8 +65,12 @@ int lantern_burn(struct Lantern *lantern)
     if (lantern->mode == LIGHT_OFF) {
         return 0;
     }
-    if (lantern->oil > cost) {
+    if (lantern->oil >= cost) {
         lantern->oil -= cost;
+        if (lantern->oil == 0) {
+            lantern->mode = LIGHT_OFF;
+            return 1;
+        }
         return 0;
     }
     /* масла не осталось: фонарь гаснет сам */
