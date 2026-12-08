@@ -9,7 +9,7 @@
 #include "lantern.h"
 #include "stats.h"
 
-#define PLAYER_NAME_LEN 33 /* 32 символа + '\0' */
+#define PLAYER_NAME_LEN 33 /* 32 байта + '\0' */
 #define INVENTORY_SIZE 10
 
 #define START_HP 100
