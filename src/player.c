@@ -21,6 +21,46 @@ static void fill_start_inventory(int inventory[])
     }
 }
 
+int player_name_valid(const char name[])
+{
+    size_t length = strlen(name);
+    int has_text = 0;
+
+    if (length == 0 || length >= PLAYER_NAME_LEN) {
+        return 0;
+    }
+    /* Имя может быть русским. Проверяем целые символы UTF-8 и управляющие коды. */
+    for (size_t i = 0; i < length;) {
+        unsigned char first = (unsigned char)name[i++];
+        if (first < 0x80) {
+            if (first < ' ' || first == 0x7f) {
+                return 0;
+            }
+            has_text |= first != ' ';
+            continue;
+        }
+        size_t extra = first < 0xe0 ? 1 : first < 0xf0 ? 2 : 3;
+        if (first < 0xc2 || first > 0xf4 || extra > length - i) {
+            return 0;
+        }
+        unsigned char next = (unsigned char)name[i];
+        if ((first == 0xc2 && next < 0xa0) || (first == 0xe0 && next < 0xa0) ||
+            (first == 0xed && next >= 0xa0) || (first == 0xf0 && next < 0x90) ||
+            (first == 0xf4 && next > 0x8f)) {
+            return 0;
+        }
+        for (size_t j = 0; j < extra; j++) {
+            if (((unsigned char)name[i++] & 0xc0) != 0x80) {
+                return 0;
+            }
+        }
+        if (first != 0xc2 || next != 0xa0) {
+            has_text = 1;
+        }
+    }
+    return has_text;
+}
+
 struct Player *player_create(const char name[])
 {
     /* malloc выделяет место под одного героя и возвращает адрес этого места. */

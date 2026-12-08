@@ -51,6 +51,8 @@ struct Player {
 
 /* ---------- Жизненный цикл ---------- */
 
+int player_name_valid(const char name[]);
+
 /* Выделяет память под персонажа и задаёт стартовые характеристики; NULL, если памяти нет */
 struct Player *player_create(const char name[]);
 
