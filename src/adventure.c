@@ -4,6 +4,7 @@
 
 #include "adventure.h"
 #include "map.h"
+#include "entity.h"
 #include "lantern.h"
 #include "utils.h"
 
@@ -178,12 +179,25 @@ static enum AdventureState descend(struct Player *player, struct Map *map, struc
 
 /* Шаг по карте: тратит выносливость и масло; если герой встал на лестницу вниз - спуск */
 static enum AdventureState make_step(struct Player *player, struct Map *map, struct GameTime *now,
-                                     enum Direction direction)
+                                     enum Direction direction, char names[][MAX_NAME_LEN],
+                                     struct Expedition *report)
 {
+    int target_x, target_y;
+    map_step_target(player->x, player->y, direction, &target_x, &target_y);
+    struct Entity *entity = entity_at(map, target_x, target_y);
+    if (entity != NULL) {
+        entity_interact(map, entity, player, names, report);
+        if (entity->type == ENT_HEAL) {
+            light_step(player);
+        }
+        return is_fainted(player, now) ? ADV_FAINTED : ADV_CONTINUE;
+    }
     /* Передаём адреса x и y: карта сможет поменять координаты героя. */
     if (!map_try_move(map, &player->x, &player->y, direction)) {
+        snprintf(report->event, sizeof report->event, "Путь преграждён.");
         return ADV_CONTINUE;
     }
+    snprintf(report->event, sizeof report->event, "Герой сделал шаг.");
     /* До этой строки доходим только после успешного шага. */
     player_spend_stamina(player, STEP_STAMINA_COST);
     light_step(player);
@@ -209,7 +223,8 @@ static enum AdventureState try_go_home(const struct Player *player, const struct
 }
 
 static enum AdventureState handle_command(struct Player *player, struct Map *map,
-                                          struct GameTime *now, enum Command command)
+                                          struct GameTime *now, enum Command command,
+                                          char names[][MAX_NAME_LEN], struct Expedition *report)
 {
     if (command == CMD_HOME) {
         return try_go_home(player, map);
@@ -218,7 +233,7 @@ static enum AdventureState handle_command(struct Player *player, struct Map *map
         lantern_choose_mode(&player->lantern);
         return ADV_CONTINUE;
     }
-    return make_step(player, map, now, command_to_direction(command));
+    return make_step(player, map, now, command_to_direction(command), names, report);
 }
 
 /* ---------- Вывод ---------- */
@@ -287,12 +302,40 @@ static void finish_adventure(struct Player *player, const struct GameTime *now,
 
 /* ---------- Приключение ---------- */
 
-void run_adventure(struct Player *player, struct GameTime *now)
+static void write_expedition(const struct Player *player, const struct GameTime *now,
+                             int floor, enum AdventureState state, const struct Expedition *report)
+{
+    FILE *diary = fopen(DIARY_FILE, "a");
+    if (diary == NULL) {
+        puts("Не удалось открыть дневник походов.");
+        return;
+    }
+    int written = fprintf(diary, "Поход: %s | День %d, %02d:00 | Этаж %d | Ресурсы: %d | Монстры: %d | %s\n",
+                          player->name, now->day, now->hour, floor, report->resources,
+                          report->monsters, state == ADV_FAINTED ? "эвакуация" : "возвращение");
+    if (fclose(diary) != 0 || written < 0) {
+        puts("Не удалось записать отчёт о походе.");
+    }
+}
+
+static void render_turn(const struct Player *player, const struct Map *map,
+                        const struct GameTime *now, const struct Expedition *report)
+{
+    /* В терминале начинаем кадр с чистого экрана. */
+    fputs("\033[2J\033[H", stdout);
+    map_print(map, player->x, player->y, lantern_view_radius(player->lantern.mode),
+              lantern_shows_caches(&player->lantern));
+    print_hud(player, map, now);
+    printf("Последнее событие: %s\n", report->event);
+}
+
+void run_adventure(struct Player *player, struct GameTime *now, char names[][MAX_NAME_LEN])
 {
     struct Map *map;
     enum AdventureState state = ADV_CONTINUE;
     enum Command command;
     int gold_before;
+    struct Expedition report = { .event = "Начало похода." };
 
     if (!can_start_adventure(player, now)) {
         return;
@@ -309,17 +352,24 @@ void run_adventure(struct Player *player, struct GameTime *now)
            player->name);
 
     while (state == ADV_CONTINUE) {
-        map_print(map, player->x, player->y, lantern_view_radius(player->lantern.mode),
-                  lantern_shows_caches(&player->lantern));
-        print_hud(player, map, now);
+        render_turn(player, map, now, &report);
         if (!read_command(&command)) {
             state = ADV_ERROR; /* ввод закончился */
         } else {
-            state = handle_command(player, map, now, command);
+            state = handle_command(player, map, now, command, names, &report);
         }
     }
 
+    if (state == ADV_RETURNED || state == ADV_FAINTED) {
+        printf("Последнее событие: %s\n", report.event);
+        write_expedition(player, now, map->floor, state, &report);
+    }
     printf("Пройдено этажей: %d.\n", map->floor - 1);
     map_destroy(&map);
     finish_adventure(player, now, state, gold_before);
+    if (state == ADV_FAINTED) {
+        time_sleep_until_morning(now);
+        player_rest(player);
+        time_print(now);
+    }
 }

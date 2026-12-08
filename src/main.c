@@ -280,7 +280,7 @@ static int handle_menu_choice(struct GameState *game, int choice)
         run_encyclopedia_search();
         break;
     case MENU_ADVENTURE:
-        run_adventure(game->player, &game->now);
+        run_adventure(game->player, &game->now, game->item_names);
         break;
     case MENU_BUY_OIL:
         lantern_buy_oil(&game->player->lantern, &game->player->gold);

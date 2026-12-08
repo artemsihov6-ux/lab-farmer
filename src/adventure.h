@@ -21,6 +21,6 @@
  * Запускает приключение и возвращает управление в меню, когда герой окажется дома.
  * В поход не пускают без персонажа, с нулевой выносливостью или здоровьем и ночью (с 02:00).
  */
-void run_adventure(struct Player *player, struct GameTime *now);
+void run_adventure(struct Player *player, struct GameTime *now, char names[][MAX_NAME_LEN]);
 
 #endif /* ADVENTURE_H */
