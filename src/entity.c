@@ -193,3 +193,39 @@ void entity_interact(struct Map *map, struct Entity *entity, struct Player *play
         mine(map, entity, player, names, report);
     }
 }
+
+void monsters_update(struct Map *map, struct Player *player, struct Expedition *report)
+{
+    int hp_before = player->hp;
+    int hits = 0;
+
+    /* Каждый живой хищник выбирает одно направление за ход. */
+    for (int i = 0; i < map->entity_count && player->hp > 0; i++) {
+        struct Entity *entity = &map->entities[i];
+        if (!entity->is_alive || entity->type != ENT_MONSTER) {
+            continue;
+        }
+        int x, y;
+        enum Direction direction = (enum Direction)random_range(DIR_UP, DIR_RIGHT);
+        map_step_target(entity->x, entity->y, direction, &x, &y);
+        if (x == player->x && y == player->y) {
+            /* Хищник ударил первым и остался на своей клетке. */
+            player_take_damage(player, damage(entity->attack, player->defense));
+            hits++;
+        } else if (map_cell(map, x, y) == CELL_FLOOR) {
+            map_set_cell(map, entity->x, entity->y, CELL_FLOOR);
+            entity->x = x;
+            entity->y = y;
+            map_set_cell(map, x, y, entity->symbol);
+        }
+    }
+
+    if (hits > 0) {
+        size_t used = 0;
+        while (report->event[used] != '\0') {
+            used++;
+        }
+        snprintf(report->event + used, sizeof report->event - used,
+                 " Хищники ударили первыми (%d): −%d HP.", hits, hp_before - player->hp);
+    }
+}

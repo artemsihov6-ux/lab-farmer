@@ -190,6 +190,9 @@ static enum AdventureState make_step(struct Player *player, struct Map *map, str
         if (entity->type == ENT_HEAL) {
             light_step(player);
         }
+        if (!is_fainted(player, now)) {
+            monsters_update(map, player, report);
+        }
         return is_fainted(player, now) ? ADV_FAINTED : ADV_CONTINUE;
     }
     /* Передаём адреса x и y: карта сможет поменять координаты героя. */
@@ -207,9 +210,14 @@ static enum AdventureState make_step(struct Player *player, struct Map *map, str
         return ADV_FAINTED;
     }
     if (map_cell(map, player->x, player->y) == CELL_STAIRS_DOWN) {
-        return descend(player, map, now);
+        enum AdventureState state = descend(player, map, now);
+        snprintf(report->event, sizeof report->event, "Спуск на этаж %d.", map->floor);
+        if (state != ADV_CONTINUE) {
+            return state;
+        }
     }
-    return ADV_CONTINUE;
+    monsters_update(map, player, report);
+    return is_fainted(player, now) ? ADV_FAINTED : ADV_CONTINUE;
 }
 
 /* Попытка уйти домой: работает только на лестнице вверх */

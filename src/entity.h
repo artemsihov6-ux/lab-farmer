@@ -28,4 +28,6 @@ struct Entity *entity_at(const struct Map *map, int x, int y);
 void entity_interact(struct Map *map, struct Entity *entity, struct Player *player,
                      char names[][MAX_NAME_LEN], struct Expedition *report);
 
+void monsters_update(struct Map *map, struct Player *player, struct Expedition *report);
+
 #endif
