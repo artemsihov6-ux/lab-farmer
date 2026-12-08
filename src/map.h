@@ -6,6 +6,8 @@
  * перемещение по карте и вывод с «туманом войны» (лабораторная №4, вариант 2).
  */
 
+struct Entity;
+
 #define MAP_MIN_SIZE 5
 #define MAP_MAX_SIZE 30
 #define MAX_CACHES 3 /* сколько тайников может быть на одном этаже */
@@ -18,6 +20,8 @@ enum CellType {
     CELL_STALAGMITE = 'T',
     CELL_STAIRS_DOWN = 'D',
     CELL_STAIRS_UP = 'U',
+    CELL_MONSTER = 'M',
+    CELL_HEAL = '+',
     CELL_CACHE = '$', /* тайник с золотом, виден только при ярком фонаре */
     CELL_HERO = '@',
     CELL_FOG = '?'
@@ -33,6 +37,8 @@ enum Direction {
 };
 
 struct Map {
+    struct Entity *entities;
+    int entity_count;
     char **cells; /* cells[y][x] - двумерный динамический массив клеток */
     int width;
     int height;
@@ -55,6 +61,7 @@ void map_destroy(struct Map **map);
 char map_cell(const struct Map *map, int x, int y);
 
 /* Пытается сдвинуть точку (x, y) в направлении direction; возвращает 1, если шаг сделан */
+void map_step_target(int x, int y, enum Direction direction, int *target_x, int *target_y);
 int map_try_move(const struct Map *map, int *x, int *y, enum Direction direction);
 
 /* Заменяет клетку с координатами x, y (например, когда герой забрал тайник) */

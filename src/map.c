@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "map.h"
+#include "entity.h"
 #include "utils.h"
 
 #define OBSTACLE_MIN_CHANCE 15 /* вероятность препятствия в процентах */
@@ -71,6 +72,8 @@ struct Map *map_create(void)
     if (map == NULL) {
         return NULL;
     }
+    map->entities = NULL;
+    map->entity_count = 0;
     map->cells = NULL;
     map->width = 0;
     map->height = 0;
@@ -84,6 +87,7 @@ void map_destroy(struct Map **map)
     if (*map == NULL) {
         return;
     }
+    entities_destroy(*map);
     free_cells(*map);
     printf("Память структуры по адресу %p освобождена\n", (void *)*map);
     free(*map);
@@ -348,6 +352,7 @@ int map_next_floor(struct Map *map, int *hero_x, int *hero_y)
 {
     struct Point hero;
 
+    entities_destroy(map);
     free_cells(map);
     map->floor++;
     map->height = random_range(MAP_MIN_SIZE, MAP_MAX_SIZE);
@@ -360,6 +365,9 @@ int map_next_floor(struct Map *map, int *hero_x, int *hero_y)
         return 0;
     }
     place_caches(map, hero);
+    if (!entities_create(map, hero.x, hero.y)) {
+        return 0;
+    }
     *hero_x = hero.x;
     *hero_y = hero.y;
     return 1;
@@ -379,6 +387,13 @@ static const char *obstacle_name(char cell)
     default:
         return "препятствие";
     }
+}
+
+void map_step_target(int x, int y, enum Direction direction, int *target_x, int *target_y)
+{
+    struct Point target = step_from((struct Point){x, y}, direction);
+    *target_x = target.x;
+    *target_y = target.y;
 }
 
 int map_try_move(const struct Map *map, int *x, int *y, enum Direction direction)
@@ -442,8 +457,8 @@ void map_print(const struct Map *map, int hero_x, int hero_y, int view_radius, i
         }
         putchar('\n');
     }
-    printf("%c - вы, %c - стена, %c/%c - камень/сталагмит, %c - вниз, %c - вверх (домой), "
-           "%c - тайник, %c - туман\n",
+    printf("%c - вы, %c - стена, %c/%c - камень/дерево, %c - вниз, %c - вверх (домой), "
+           "%c - тайник, %c - туман, %c - монстр, %c - аптечка\n",
            CELL_HERO, CELL_WALL, CELL_ROCK, CELL_STALAGMITE, CELL_STAIRS_DOWN, CELL_STAIRS_UP,
-           CELL_CACHE, CELL_FOG);
+           CELL_CACHE, CELL_FOG, CELL_MONSTER, CELL_HEAL);
 }
