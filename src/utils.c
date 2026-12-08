@@ -86,6 +86,7 @@ static int parse_int(const char line[], int *value)
     long number;
 
     errno = 0;
+    /* strtol читает число с начала строки. end указывает, где чтение остановилось. */
     number = strtol(line, &end, NUMBER_BASE);
     if (end == line || errno == ERANGE || number < INT_MIN || number > INT_MAX) {
         return 0;
@@ -96,6 +97,7 @@ static int parse_int(const char line[], int *value)
     if (*end != '\0') {
         return 0; /* после числа остались лишние символы, например "12abc" */
     }
+    /* Записываем число в переменную, адрес которой передали в функцию. */
     *value = (int)number;
     return 1;
 }

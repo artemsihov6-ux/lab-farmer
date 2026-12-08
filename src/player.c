@@ -22,6 +22,7 @@ static void fill_start_inventory(int inventory[])
 
 struct Player *player_create(const char name[])
 {
+    /* malloc выделяет место под одного героя и возвращает адрес этого места. */
     struct Player *player = (struct Player *)malloc(sizeof(struct Player));
 
     if (player == NULL) {
@@ -38,6 +39,7 @@ struct Player *player_create(const char name[])
     player->x = 0;
     player->y = 0;
     fill_start_inventory(player->inventory);
+    /* Стрелка открывает поле по адресу героя. & берёт адрес фонаря внутри него. */
     lantern_init(&player->lantern);
 
     printf("Память под структуру персонажа выделена по адресу %p\n", (void *)player);
@@ -51,6 +53,7 @@ void player_destroy(struct Player **player)
     }
     printf("Память структуры по адресу %p освобождена\n", (void *)*player);
     free(*player);
+    /* Обнуляем указатель у вызывающего кода: после free героя по старому адресу уже нет. */
     *player = NULL;
 }
 

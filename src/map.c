@@ -35,6 +35,7 @@ static void free_grid(char **grid, int height)
 /* Выделяет двумерный массив height x width; при нехватке памяти всё освобождает и возвращает NULL */
 static char **alloc_grid(int height, int width)
 {
+    /* Как список списков в Python: здесь хранятся адреса строк карты. */
     char **grid = (char **)malloc(height * sizeof(char *));
     int y;
 
@@ -243,6 +244,7 @@ static int search_path(const struct Map *map, struct Point from, struct Point to
     stack[top++] = from;
 
     while (top > 0) {
+        /* Берём последнюю добавленную клетку, как при pop() в Python. */
         current = stack[--top];
         if (current.x == to.x && current.y == to.y) {
             return 1;
@@ -251,6 +253,7 @@ static int search_path(const struct Map *map, struct Point from, struct Point to
             next = step_from(current, (enum Direction)direction);
             if (is_inside(map, next.x, next.y) && !visited[next.y][next.x] &&
                 is_passable(map->cells[next.y][next.x])) {
+                /* Отмечаем клетку сразу, чтобы не добавить её второй раз. */
                 visited[next.y][next.x] = 1;
                 stack[top++] = next;
             }

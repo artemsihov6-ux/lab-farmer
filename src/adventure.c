@@ -180,11 +180,14 @@ static enum AdventureState descend(struct Player *player, struct Map *map, struc
 static enum AdventureState make_step(struct Player *player, struct Map *map, struct GameTime *now,
                                      enum Direction direction)
 {
+    /* Передаём адреса x и y: карта сможет поменять координаты героя. */
     if (!map_try_move(map, &player->x, &player->y, direction)) {
         return ADV_CONTINUE;
     }
+    /* До этой строки доходим только после успешного шага. */
     player_spend_stamina(player, STEP_STAMINA_COST);
     light_step(player);
+    /* Проверяем тайник после расхода масла: фонарь мог уже погаснуть. */
     collect_cache(player, map);
     if (is_fainted(player, now)) {
         return ADV_FAINTED;

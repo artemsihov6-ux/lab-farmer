@@ -304,11 +304,13 @@ int main(void)
     srand((unsigned int)time(NULL));
     game_init(&game);
 
+    /* Меню повторяется, пока running не станет равным 0. */
     while (running) {
         print_menu(&game);
         if (!read_int(&choice)) {
             choice = MENU_EXIT; /* ввод закончился - выходим, освободив память */
         }
+        /* Обработчик возвращает 0 для выхода и 1 для следующего круга меню. */
         running = handle_menu_choice(&game, choice);
     }
 

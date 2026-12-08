@@ -82,6 +82,7 @@ int lantern_burn(struct Lantern *lantern)
 int lantern_apply_gold_bonus(const struct Lantern *lantern, int gold)
 {
     if (lantern->mode == LIGHT_BRIGHT) {
+        /* Прибавляем половину награды в целых монетах. Из 20 получится 30. */
         return gold + gold * BRIGHT_GOLD_BONUS / PERCENT;
     }
     return gold;
@@ -134,6 +135,7 @@ void lantern_buy_oil(struct Lantern *lantern, int *gold)
 {
     int free_space = OIL_MAX - lantern->oil;
     int affordable = *gold / OIL_PRICE;
+    /* Как min(free_space, affordable) в Python: выбираем меньший предел. */
     int max_amount = free_space < affordable ? free_space : affordable;
     int amount;
 
