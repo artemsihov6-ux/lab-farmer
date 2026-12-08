@@ -128,24 +128,25 @@ static int floor_reward(const struct Player *player, int floor)
 }
 
 /* Вариант 7: фонарь на каждом шаге сжигает масло, а без света герой бьётся о камни */
-static void light_step(struct Player *player)
+static void light_step(struct Player *player, struct Expedition *report)
 {
     if (player->lantern.mode == LIGHT_OFF) {
         if (roll_chance(DARK_HIT_CHANCE)) {
             player_take_damage(player, DARK_HIT_HP);
             player_spend_stamina(player, DARK_HIT_STAMINA);
-            printf("Во тьме вы налетели на камни: -%d HP, -%d выносливости.\n",
-                   DARK_HIT_HP, DARK_HIT_STAMINA);
+            snprintf(report->event, sizeof report->event,
+                     "Во тьме вы налетели на камни: -%d HP, -%d выносливости.",
+                     DARK_HIT_HP, DARK_HIT_STAMINA);
         }
         return;
     }
     if (lantern_burn(&player->lantern)) {
-        printf("Масло кончилось - фонарь погас! Дальше придётся брести во тьме.\n");
+        snprintf(report->event, sizeof report->event, "Масло кончилось, фонарь погас.");
     }
 }
 
 /* Вариант 7: при ярком свете герой замечает тайник под ногами и забирает золото */
-static void collect_cache(struct Player *player, struct Map *map)
+static void collect_cache(struct Player *player, struct Map *map, struct Expedition *report)
 {
     int gold;
 
@@ -155,7 +156,7 @@ static void collect_cache(struct Player *player, struct Map *map)
     gold = random_range(CACHE_GOLD_MIN, CACHE_GOLD_MAX);
     player->gold += gold;
     map_set_cell(map, player->x, player->y, CELL_FLOOR);
-    printf("В ярком свете фонаря вы нашли тайник: +%d золота!\n", gold);
+    snprintf(report->event, sizeof report->event, "В ярком свете найден тайник: +%d золота!", gold);
 }
 
 /* Спуск на следующий этаж: тратит силы и время, приносит золото, старая карта удаляется */
@@ -188,7 +189,7 @@ static enum AdventureState make_step(struct Player *player, struct Map *map, str
     if (entity != NULL) {
         entity_interact(map, entity, player, names, report);
         if (entity->type == ENT_HEAL) {
-            light_step(player);
+            light_step(player, report);
         }
         if (!is_fainted(player, now)) {
             monsters_update(map, player, report);
@@ -203,9 +204,9 @@ static enum AdventureState make_step(struct Player *player, struct Map *map, str
     snprintf(report->event, sizeof report->event, "Герой сделал шаг.");
     /* До этой строки доходим только после успешного шага. */
     player_spend_stamina(player, STEP_STAMINA_COST);
-    light_step(player);
+    light_step(player, report);
     /* Проверяем тайник после расхода масла: фонарь мог уже погаснуть. */
-    collect_cache(player, map);
+    collect_cache(player, map, report);
     if (is_fainted(player, now)) {
         return ADV_FAINTED;
     }
@@ -221,10 +222,12 @@ static enum AdventureState make_step(struct Player *player, struct Map *map, str
 }
 
 /* Попытка уйти домой: работает только на лестнице вверх */
-static enum AdventureState try_go_home(const struct Player *player, const struct Map *map)
+static enum AdventureState try_go_home(const struct Player *player, const struct Map *map,
+                                       struct Expedition *report)
 {
     if (map_cell(map, player->x, player->y) != CELL_STAIRS_UP) {
-        printf("Вернуться домой можно только с лестницы вверх (%c)!\n", CELL_STAIRS_UP);
+        snprintf(report->event, sizeof report->event,
+                 "Вернуться домой можно только с лестницы вверх (%c)!", CELL_STAIRS_UP);
         return ADV_CONTINUE;
     }
     return ADV_RETURNED;
@@ -235,7 +238,7 @@ static enum AdventureState handle_command(struct Player *player, struct Map *map
                                           char names[][MAX_NAME_LEN], struct Expedition *report)
 {
     if (command == CMD_HOME) {
-        return try_go_home(player, map);
+        return try_go_home(player, map, report);
     }
     if (command == CMD_LANTERN) {
         lantern_choose_mode(&player->lantern);
