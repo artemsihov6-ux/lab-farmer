@@ -36,6 +36,8 @@ struct Player *player_create(const char name[])
     player->max_stamina = START_STAMINA;
     player->stamina = player->max_stamina;
     player->gold = START_GOLD;
+    player->attack = START_ATTACK;
+    player->defense = START_DEFENSE;
     player->x = 0;
     player->y = 0;
     fill_start_inventory(player->inventory);
@@ -58,6 +60,18 @@ void player_destroy(struct Player **player)
 }
 
 /* ---------- Характеристики ---------- */
+
+/* Нулевой ID означает свободный карман. */
+int player_add_item(struct Player *player, int item_id)
+{
+    for (int i = 0; i < INVENTORY_SIZE; i++) {
+        if (player->inventory[i] == ITEM_EMPTY) {
+            player->inventory[i] = item_id;
+            return 1;
+        }
+    }
+    return 0;
+}
 
 void player_rest(struct Player *player)
 {
@@ -110,6 +124,7 @@ void player_print_card(const struct Player *player, const struct GameTime *now,
     printf("Здоровье:     %d/%d\n", player->hp, player->max_hp);
     printf("Выносливость: %d/%d\n", player->stamina, player->max_stamina);
     printf("Золото:       %d\n", player->gold);
+    printf("Атака: %d | Защита: %d\n", player->attack, player->defense);
     lantern_print_status(&player->lantern);
     time_print(now);
     printf("Инвентарь:\n");

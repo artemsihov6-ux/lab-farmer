@@ -14,6 +14,8 @@
 #define START_HP 100
 #define START_STAMINA 100
 #define START_GOLD 20
+#define START_ATTACK 5
+#define START_DEFENSE 2
 
 /* Коды предметов (совпадают с ID в items.txt) */
 enum ItemId {
@@ -36,6 +38,8 @@ struct Player {
     int stamina;
     int max_stamina;
     int gold;
+    int attack;
+    int defense;
     int x; /* координаты на карте приключения: столбец */
     int y; /* и строка */
     int inventory[INVENTORY_SIZE];
@@ -53,6 +57,8 @@ void player_destroy(struct Player **player);
 /* ---------- Характеристики ---------- */
 
 /* Отдых: полностью восстанавливает здоровье и выносливость */
+int player_add_item(struct Player *player, int item_id);
+
 void player_rest(struct Player *player);
 
 /* Тратит выносливость (не ниже нуля) */
