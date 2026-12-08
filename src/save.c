@@ -25,6 +25,7 @@
 #define TIMESTAMP_FORMAT "%Y-%m-%d %H:%M"
 #define TIMESTAMP_FIELDS 5
 #define MONTHS_IN_YEAR 12
+#define MINUTES_IN_HOUR 60
 
 struct SaveField {
     const char *name;
@@ -35,6 +36,10 @@ struct SaveField {
 
 void save_slot_path(int slot, char path[SAVE_PATH_LEN])
 {
+    if (slot < 1 || slot > SAVE_SLOT_COUNT) {
+        path[0] = '\0';
+        return;
+    }
     snprintf(path, SAVE_PATH_LEN, SLOT_NAME_FORMAT, slot);
 }
 
@@ -111,7 +116,7 @@ static int transfer_numbers(FILE *file, struct SaveProfile *profile, int writing
     return p->hp <= p->max_hp && p->stamina <= p->max_stamina &&
            (p->lantern.oil > 0 || p->lantern.mode == LIGHT_OFF) &&
            (s->fastest_floor_seconds == NO_FLOOR_RECORD || s->deepest_floor > 1) &&
-           s->fastest_floor_seconds <= s->total_seconds && s->heals <= s->steps;
+           s->heals <= s->steps;
 }
 
 static int timestamp_valid(const char text[])
@@ -121,12 +126,12 @@ static int timestamp_valid(const char text[])
     if (strlen(text) != SAVE_TIMESTAMP_LEN - 1 ||
         sscanf(text, "%4d-%2d-%2d %2d:%2d", &year, &month, &day, &hour, &minute) != TIMESTAMP_FIELDS ||
         year < 1 || month < 1 || month > MONTHS_IN_YEAR || day < 1 ||
-        hour < 0 || hour >= HOURS_IN_DAY || minute < 0 || minute >= 60) {
+        hour < 0 || hour >= HOURS_IN_DAY || minute < 0 || minute >= MINUTES_IN_HOUR) {
         return 0;
     }
     int leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     int max_day = days[month - 1] + (month == 2 && leap);
-    char normalized[SAVE_TIMESTAMP_LEN];
+    char normalized[SAVE_LINE_LEN];
     snprintf(normalized, sizeof normalized, "%04d-%02d-%02d %02d:%02d",
              year, month, day, hour, minute);
     return day <= max_day && strcmp(text, normalized) == 0;
