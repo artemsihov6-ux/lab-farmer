@@ -15,8 +15,6 @@
 #define BRACKETS_AND_END 3               /* '[' + ']' + '\0' */
 #define SEARCH_WORD_LEN 32
 #define UTF8_CYRILLIC_BYTES 2      /* одна русская буква в UTF-8 занимает 2 байта */
-#define ITEM_LINE_FORMAT "%d %31s" /* 31 = MAX_NAME_LEN - 1 */
-#define ITEM_LINE_FIELDS 2           /* в строке каталога два поля: ID и название */
 
 /* ---------- Ввод ---------- */
 
@@ -35,21 +33,45 @@ int cut_newline(char str[])
     return found;
 }
 
-int read_line(char str[], int size)
+int read_text_line(FILE *stream, char str[], size_t size)
 {
+    size_t length = 0;
+    int valid = 1;
+    int trailing_cr = 0;
     int c;
 
-    fflush(stdout); /* приглашение к вводу должно появиться на экране до чтения */
-    if (fgets(str, size, stdin) == NULL) {
-        str[0] = '\0';
-        return 0;
-    }
-    if (!cut_newline(str)) {
-        /* строка длиннее буфера: выбрасываем остаток */
-        while ((c = getchar()) != '\n' && c != EOF) {
+    while ((c = fgetc(stream)) != EOF && c != '\n') {
+        if (trailing_cr || c == '\0') {
+            valid = 0;
+        }
+        trailing_cr = c == '\r';
+        if (!trailing_cr) {
+            if (length == size - 1) {
+                valid = 0;
+            } else {
+                str[length++] = (char)c;
+            }
         }
     }
-    return 1;
+    str[length] = '\0';
+    if (ferror(stream) || !valid) {
+        return -1;
+    }
+    return c == EOF && length == 0 && !trailing_cr ? 0 : 1;
+}
+
+int read_line(char str[], int size)
+{
+    fflush(stdout); /* приглашение к вводу должно появиться до чтения */
+    int result = read_text_line(stdin, str, (size_t)size);
+    if (result < 0) {
+        str[0] = '\0';
+        if (ferror(stdin)) {
+            return 0;
+        }
+        puts("Ошибка! Строка слишком длинная или содержит недопустимые символы.");
+    }
+    return result != 0;
 }
 
 /* Строка пустая или состоит из одних пробелов */
@@ -80,7 +102,7 @@ int read_nonempty_line(const char prompt[], char str[], int size)
 }
 
 /* Превращает строку в целое число; возвращает 0, если в строке не число или есть мусор */
-static int parse_int(const char line[], int *value)
+int parse_int(const char line[], int *value)
 {
     char *end;
     long number;
@@ -159,7 +181,8 @@ void time_add_hours(struct GameTime *time, int hours)
 {
     int total_hours = time->hour + hours;
 
-    time->day += total_hours / HOURS_IN_DAY;
+    int days = total_hours / HOURS_IN_DAY;
+    time->day = days > INT_MAX - time->day ? INT_MAX : time->day + days;
     time->hour = total_hours % HOURS_IN_DAY;
 }
 
@@ -182,7 +205,7 @@ int time_hours_until_night(const struct GameTime *time)
 void time_sleep_until_morning(struct GameTime *time)
 {
     /* после полуночи номер дня уже сменился, второй раз его прибавлять не нужно */
-    if (time->hour >= WAKE_HOUR) {
+    if (time->hour >= WAKE_HOUR && time->day < INT_MAX) {
         time->day++;
     }
     time->hour = WAKE_HOUR;
@@ -207,17 +230,34 @@ static void set_default_names(char names[][MAX_NAME_LEN])
 int load_item_names(char names[][MAX_NAME_LEN])
 {
     FILE *file = fopen(ITEMS_FILE, "r");
-    char name[MAX_NAME_LEN];
-    int id;
+    char line[LINE_LEN];
+    int status;
 
     set_default_names(names);
     if (file == NULL) {
         return 0;
     }
 
-    while (fscanf(file, ITEM_LINE_FORMAT, &id, name) == ITEM_LINE_FIELDS) {
-        if (id >= 0 && id < MAX_ITEMS) {
-            strcpy(names[id], name);
+    while ((status = read_text_line(file, line, sizeof line)) != 0) {
+        if (ferror(file)) {
+            break;
+        }
+        if (status < 0) {
+            continue;
+        }
+        char *end;
+        errno = 0;
+        long id = strtol(line, &end, NUMBER_BASE);
+        if (end == line || errno == ERANGE || id < 0 || id >= MAX_ITEMS ||
+            !isspace((unsigned char)*end)) {
+            continue;
+        }
+        while (isspace((unsigned char)*end)) {
+            end++;
+        }
+        size_t length = strlen(end);
+        if (length > 0 && length < MAX_NAME_LEN) {
+            strcpy(names[id], end);
         }
     }
     fclose(file);

@@ -1,6 +1,8 @@
 #ifndef UTILS_H
 #define UTILS_H
 
+#include <stdio.h>
+
 /*
  * Модуль utils: ввод пользователя, строки, игровое время и работа с файлами.
  */
@@ -30,6 +32,10 @@ struct GameTime {
 
 /* Убирает из строки символы конца строки; возвращает 1, если '\n' был найден */
 int cut_newline(char str[]);
+
+/* 1 — строка прочитана, 0 — конец файла, -1 — строка повреждена или слишком длинная. */
+int read_text_line(FILE *stream, char str[], size_t size);
+int parse_int(const char line[], int *value);
 
 /* Читает строку целиком (с пробелами); возвращает 0, если ввод закончился */
 int read_line(char str[], int size);
