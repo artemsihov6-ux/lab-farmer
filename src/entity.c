@@ -99,3 +99,97 @@ struct Entity *entity_at(const struct Map *map, int x, int y)
     }
     return NULL;
 }
+
+#define ACTION_COST 2
+#define HEAL_HP 20
+#define HEAL_STAMINA 12
+#define DEFENSE_DIVISOR 2
+#define MONSTER_GOLD 12
+#define TROPHY_CHANCE 35
+
+static void remove_entity(struct Map *map, struct Entity *entity)
+{
+    entity->is_alive = 0;
+    map_set_cell(map, entity->x, entity->y, CELL_FLOOR);
+}
+
+static const char *drop_item(struct Player *player, int id, char names[][MAX_NAME_LEN])
+{
+    return player_add_item(player, id) ? names[id] : "Рюкзак полон!";
+}
+
+static int damage(int attack, int defense)
+{
+    int hit = attack - defense / DEFENSE_DIVISOR;
+    return hit > 0 ? hit : 1;
+}
+
+static void use_heal(struct Map *map, struct Entity *entity, struct Player *player,
+                     struct Expedition *report)
+{
+    int hp_before = player->hp;
+    int stamina_before = player->stamina;
+    player->x = entity->x;
+    player->y = entity->y;
+    player->hp += HEAL_HP;
+    player->stamina += HEAL_STAMINA;
+    if (player->hp > player->max_hp) player->hp = player->max_hp;
+    if (player->stamina > player->max_stamina) player->stamina = player->max_stamina;
+    remove_entity(map, entity);
+    snprintf(report->event, sizeof report->event, "Аптечка: +%d HP, +%d выносливости.",
+             player->hp - hp_before, player->stamina - stamina_before);
+}
+
+static void mine(struct Map *map, struct Entity *entity, struct Player *player,
+                 char names[][MAX_NAME_LEN], struct Expedition *report)
+{
+    entity->hp -= player->attack;
+    if (entity->hp <= 0) {
+        remove_entity(map, entity);
+        report->resources++;
+        snprintf(report->event, sizeof report->event, "Удар %d. Ресурс добыт: %s",
+                 player->attack, drop_item(player, entity->drop_item_id, names));
+    } else {
+        snprintf(report->event, sizeof report->event, "Удар %d. Прочность %c: %d/%d.",
+                 player->attack, entity->symbol, entity->hp, entity->max_hp);
+    }
+}
+
+static void fight(struct Map *map, struct Entity *entity, struct Player *player,
+                  char names[][MAX_NAME_LEN], struct Expedition *report)
+{
+    int hit = damage(player->attack, entity->defense);
+    entity->hp -= hit;
+    if (entity->hp <= 0) {
+        int gold = scaled(MONSTER_GOLD, map->floor);
+        remove_entity(map, entity);
+        report->monsters++;
+        player->gold += gold;
+        const char *drop = roll_chance(TROPHY_CHANCE)
+            ? drop_item(player, entity->drop_item_id, names) : "нет";
+        snprintf(report->event, sizeof report->event,
+                 "Удар %d. Монстр побеждён: +%d золота. Трофей: %s", hit, gold, drop);
+    } else {
+        int counter = damage(entity->attack, player->defense);
+        int hp_before = player->hp;
+        player_take_damage(player, counter);
+        snprintf(report->event, sizeof report->event,
+                 "Удар %d. HP монстра %d/%d. Ответный удар: −%d HP.",
+                 hit, entity->hp, entity->max_hp, hp_before - player->hp);
+    }
+}
+
+void entity_interact(struct Map *map, struct Entity *entity, struct Player *player,
+                     char names[][MAX_NAME_LEN], struct Expedition *report)
+{
+    player_spend_stamina(player, ACTION_COST);
+    if (entity->type == ENT_HEAL) {
+        use_heal(map, entity, player, report);
+    } else if (player->stamina == 0) {
+        snprintf(report->event, sizeof report->event, "На действие ушли последние силы.");
+    } else if (entity->type == ENT_MONSTER) {
+        fight(map, entity, player, names, report);
+    } else {
+        mine(map, entity, player, names, report);
+    }
+}

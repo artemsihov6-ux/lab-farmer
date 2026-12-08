@@ -5,6 +5,13 @@
 
 struct Map;
 
+#define EVENT_LEN 512
+struct Expedition {
+    int resources;
+    int monsters;
+    char event[EVENT_LEN];
+};
+
 enum EntityType { ENT_TREE, ENT_ROCK, ENT_HEAL, ENT_MONSTER };
 
 struct Entity {
@@ -17,5 +24,8 @@ struct Entity {
 int entities_create(struct Map *map, int hero_x, int hero_y);
 void entities_destroy(struct Map *map);
 struct Entity *entity_at(const struct Map *map, int x, int y);
+
+void entity_interact(struct Map *map, struct Entity *entity, struct Player *player,
+                     char names[][MAX_NAME_LEN], struct Expedition *report);
 
 #endif
