@@ -7,6 +7,7 @@
 
 #include "utils.h"
 #include "lantern.h"
+#include "stats.h"
 
 #define PLAYER_NAME_LEN 33 /* 32 символа + '\0' */
 #define INVENTORY_SIZE 10
@@ -43,6 +44,8 @@ struct Player {
     int x; /* координаты на карте приключения: столбец */
     int y; /* и строка */
     int inventory[INVENTORY_SIZE];
+    struct Stats stats;
+    time_t session_started; /* начало текущей сессии, в файл не записывается */
     struct Lantern lantern; /* вариант 7: походный фонарь */
 };
 
@@ -66,6 +69,7 @@ void player_spend_stamina(struct Player *player, int amount);
 
 /* Отнимает здоровье (не ниже нуля) */
 void player_take_damage(struct Player *player, int amount);
+int player_earn_gold(struct Player *player, int amount);
 
 /* ---------- Вывод ---------- */
 

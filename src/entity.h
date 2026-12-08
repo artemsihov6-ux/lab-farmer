@@ -9,6 +9,7 @@ struct Map;
 struct Expedition {
     int resources;
     int monsters;
+    time_t floor_started;
     char event[EVENT_LEN];
 };
 

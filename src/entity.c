@@ -131,10 +131,12 @@ static void use_heal(struct Map *map, struct Entity *entity, struct Player *play
     int stamina_before = player->stamina;
     player->x = entity->x;
     player->y = entity->y;
-    player->hp += HEAL_HP;
-    player->stamina += HEAL_STAMINA;
-    if (player->hp > player->max_hp) player->hp = player->max_hp;
-    if (player->stamina > player->max_stamina) player->stamina = player->max_stamina;
+    int hp_space = player->max_hp - player->hp;
+    int stamina_space = player->max_stamina - player->stamina;
+    player->hp += hp_space < HEAL_HP ? hp_space : HEAL_HP;
+    player->stamina += stamina_space < HEAL_STAMINA ? stamina_space : HEAL_STAMINA;
+    stats_increment(&player->stats.steps);
+    stats_increment(&player->stats.heals);
     remove_entity(map, entity);
     snprintf(report->event, sizeof report->event, "Аптечка: +%d HP, +%d выносливости.",
              player->hp - hp_before, player->stamina - stamina_before);
@@ -143,15 +145,22 @@ static void use_heal(struct Map *map, struct Entity *entity, struct Player *play
 static void mine(struct Map *map, struct Entity *entity, struct Player *player,
                  char names[][MAX_NAME_LEN], struct Expedition *report)
 {
-    entity->hp -= player->attack;
+    int hit = player->attack < entity->hp ? player->attack : entity->hp;
+    entity->hp -= hit;
+    stats_record_max(&player->stats.max_hit_dealt, hit);
     if (entity->hp <= 0) {
         remove_entity(map, entity);
         report->resources++;
+        if (entity->type == ENT_TREE) {
+            stats_increment(&player->stats.trees);
+        } else {
+            stats_increment(&player->stats.rocks);
+        }
         snprintf(report->event, sizeof report->event, "Удар %d. Ресурс добыт: %s",
-                 player->attack, drop_item(player, entity->drop_item_id, names));
+                 hit, drop_item(player, entity->drop_item_id, names));
     } else {
         snprintf(report->event, sizeof report->event, "Удар %d. Прочность %c: %d/%d.",
-                 player->attack, entity->symbol, entity->hp, entity->max_hp);
+                 hit, entity->symbol, entity->hp, entity->max_hp);
     }
 }
 
@@ -159,12 +168,17 @@ static void fight(struct Map *map, struct Entity *entity, struct Player *player,
                   char names[][MAX_NAME_LEN], struct Expedition *report)
 {
     int hit = damage(player->attack, entity->defense);
+    if (hit > entity->hp) {
+        hit = entity->hp;
+    }
     entity->hp -= hit;
-    if (entity->hp <= 0) {
+    stats_record_max(&player->stats.max_hit_dealt, hit);
+    if (entity->hp == 0) {
         int gold = scaled(MONSTER_GOLD, map->floor);
         remove_entity(map, entity);
         report->monsters++;
-        player->gold += gold;
+        stats_increment(&player->stats.monsters);
+        gold = player_earn_gold(player, gold);
         const char *drop = roll_chance(TROPHY_CHANCE)
             ? drop_item(player, entity->drop_item_id, names) : "нет";
         snprintf(report->event, sizeof report->event,

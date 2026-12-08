@@ -153,25 +153,28 @@ static void collect_cache(struct Player *player, struct Map *map, struct Expedit
     if (map_cell(map, player->x, player->y) != CELL_CACHE || !lantern_shows_caches(&player->lantern)) {
         return;
     }
-    gold = random_range(CACHE_GOLD_MIN, CACHE_GOLD_MAX);
-    player->gold += gold;
+    gold = player_earn_gold(player, random_range(CACHE_GOLD_MIN, CACHE_GOLD_MAX));
     map_set_cell(map, player->x, player->y, CELL_FLOOR);
     snprintf(report->event, sizeof report->event, "В ярком свете найден тайник: +%d золота!", gold);
 }
 
 /* Спуск на следующий этаж: тратит силы и время, приносит золото, старая карта удаляется */
-static enum AdventureState descend(struct Player *player, struct Map *map, struct GameTime *now)
+static enum AdventureState descend(struct Player *player, struct Map *map, struct GameTime *now,
+                                     struct Expedition *report)
 {
     int reward;
+    time_t finished = time(NULL);
 
     if (!map_next_floor(map, &player->x, &player->y)) {
         printf("Ошибка: не хватило памяти для нового этажа!\n");
         return ADV_ERROR;
     }
+    stats_complete_floor(&player->stats, report->floor_started, finished);
+    stats_record_max(&player->stats.deepest_floor, map->floor);
+    report->floor_started = time(NULL);
     player_spend_stamina(player, FLOOR_STAMINA_COST);
     time_add_hours(now, FLOOR_TIME_COST);
-    reward = floor_reward(player, map->floor);
-    player->gold += reward;
+    reward = player_earn_gold(player, floor_reward(player, map->floor));
     printf("Вы спускаетесь на этаж %d: -%d выносливости, +%d ч., награда %d золота.\n",
            map->floor, FLOOR_STAMINA_COST, FLOOR_TIME_COST, reward);
 
@@ -203,6 +206,7 @@ static enum AdventureState make_step(struct Player *player, struct Map *map, str
     }
     snprintf(report->event, sizeof report->event, "Герой сделал шаг.");
     /* До этой строки доходим только после успешного шага. */
+    stats_increment(&player->stats.steps);
     player_spend_stamina(player, STEP_STAMINA_COST);
     light_step(player, report);
     /* Проверяем тайник после расхода масла: фонарь мог уже погаснуть. */
@@ -211,7 +215,7 @@ static enum AdventureState make_step(struct Player *player, struct Map *map, str
         return ADV_FAINTED;
     }
     if (map_cell(map, player->x, player->y) == CELL_STAIRS_DOWN) {
-        enum AdventureState state = descend(player, map, now);
+        enum AdventureState state = descend(player, map, now, report);
         snprintf(report->event, sizeof report->event, "Спуск на этаж %d.", map->floor);
         if (state != ADV_CONTINUE) {
             return state;
@@ -358,6 +362,8 @@ void run_adventure(struct Player *player, struct GameTime *now, char names[][MAX
         map_destroy(&map);
         return;
     }
+    report.floor_started = time(NULL);
+    stats_record_max(&player->stats.deepest_floor, map->floor);
     gold_before = player->gold;
     printf("%s спускается в подземелье. Вокруг густой туман - видно только то, что освещает фонарь.\n",
            player->name);

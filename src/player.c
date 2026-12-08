@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 #include "player.h"
 
@@ -40,6 +41,8 @@ struct Player *player_create(const char name[])
     player->defense = START_DEFENSE;
     player->x = 0;
     player->y = 0;
+    player->stats = (struct Stats){ .fastest_floor_seconds = NO_FLOOR_RECORD };
+    player->session_started = time(NULL);
     fill_start_inventory(player->inventory);
     /* Стрелка открывает поле по адресу героя. & берёт адрес фонаря внутри него. */
     lantern_init(&player->lantern);
@@ -53,6 +56,8 @@ void player_destroy(struct Player **player)
     if (*player == NULL) {
         return;
     }
+    printf("Итоги персонажа %s\n", (*player)->name);
+    stats_print(&(*player)->stats, (*player)->session_started);
     printf("Память структуры по адресу %p освобождена\n", (void *)*player);
     free(*player);
     /* Обнуляем указатель у вызывающего кода: после free героя по старому адресу уже нет. */
@@ -89,10 +94,18 @@ void player_spend_stamina(struct Player *player, int amount)
 
 void player_take_damage(struct Player *player, int amount)
 {
-    player->hp -= amount;
-    if (player->hp < 0) {
-        player->hp = 0;
-    }
+    int lost = amount < player->hp ? amount : player->hp;
+    player->hp -= lost;
+    stats_record_max(&player->stats.max_hit_taken, lost);
+}
+
+int player_earn_gold(struct Player *player, int amount)
+{
+    /* Загруженный баланс может уже быть близок к пределу int. */
+    int available = INT_MAX - player->gold;
+    int earned = amount < available ? amount : available;
+    player->gold += earned;
+    return earned;
 }
 
 /* ---------- Вывод ---------- */
